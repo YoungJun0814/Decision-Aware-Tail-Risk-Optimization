@@ -1,0 +1,181 @@
+# Phase 19 Triple-Target Progress Log
+
+## Objective
+
+- Target: Sharpe >= 1.0, annual return >= 10%, MDD >= -10%.
+- Style: structural pipeline improvements first; hyperparameter refinement only after the system is close.
+- Thesis guardrail: every candidate must preserve PIT timing, realized execution accounting, and reproducible configuration export.
+
+## RunPod Environment
+
+- Pod: `costly_orange_coral`
+- SSH: `ssh root@213.192.2.123 -p 40146 -i ~/.ssh/id_ed25519`
+- GPU observed on 2026-04-25: NVIDIA GeForce RTX 3090, driver 580.126.20, 24 GB VRAM.
+- Python observed on pod: 3.11.10.
+- Note: `/workspace` was empty at first inspection, so the repo still needs to be staged to the pod before remote runs.
+
+## 2026-04-25 Initial Audit
+
+Current thesis-safe Phase 18 reference already reports a full-sample triple at 10 bps:
+
+- Source: `results_runpod/phase18_nonleveraged_v2_thesis_safe_audited_final/best_overlay_v2_nonlev.json`
+- Label: `UNIFIED_V2_NONLEV PIT`
+- Sharpe: 1.016
+- Annual return: 11.00%
+- MDD: -9.31%
+- Known weakness: bootstrap triple success was only 27.6%, 20 bps cost breaks triple, and subperiod stability remains mixed.
+
+Pipeline risks noted before new work:
+
+- Existing staged search selected primarily by triple flag, annual return, Sharpe, then MDD. That can favor brittle candidates with little headroom on one of the three constraints.
+- Existing benchmark code already contained RMT crowding, cost-gated switching, and execution-friction logic, but the active V2 grid did not fully expose those structural controls.
+- Local working tree already contained uncommitted structural changes around KDE scenario sampling, turnover caps, and group constraints in `run_walkforward.py`, `src/models.py`, `src/optimization.py`, and `src/trainer.py`; these were preserved and compiled.
+
+## Structural Change V1
+
+Implemented in `scripts/run_phase18_nonleveraged_v2_benchmark.py`:
+
+- Added a robust staged-selection rule: triple candidates are ranked by normalized minimum target headroom before the secondary score. This prevents the search from blindly maximizing return while barely satisfying Sharpe or MDD.
+- Added `target_margin_sharpe`, `target_margin_return_norm`, `target_margin_mdd_norm`, `target_min_margin`, and `robust_selection_score` to exported records.
+- Wired previously available RMT/crowding and execution-aware controls into the active search:
+  - cost-aware sleeve switching variants in `mix_v2`
+  - `brake_v2` absolute risk brake variants with RMT crowding terms
+  - stop-loss variants with cooldowns, transition fractions, turnover budgets, cost floors, and RMT-scaled re-entry
+- Updated audit report output to state the selection rule and selected candidate margins.
+
+## Local Tests
+
+### Syntax / compile
+
+Command:
+
+```bash
+python -m py_compile run_walkforward.py src/models.py src/optimization.py src/trainer.py src/loss.py scripts/run_phase18_nonleveraged_v2_benchmark.py
+```
+
+Result: passed.
+
+### Local expanded quick attempt
+
+Command:
+
+```bash
+python scripts/run_phase18_nonleveraged_v2_benchmark.py --quick --top-k 2 --save-top 8 --trade-cost-bps 10 --bootstrap-samples 200 --out-dir results_runpod/phase19_structural_rmt_costaware_quick_local_v1
+```
+
+Result: timed out locally after about 15 minutes. The local process was stopped. Interpretation: the expanded structural search is too heavy for local quick iteration and should be pushed to RunPod.
+
+### Local smoke
+
+Command:
+
+```bash
+python scripts/run_phase18_nonleveraged_v2_benchmark.py --quick --top-k 1 --save-top 6 --trade-cost-bps 10 --bootstrap-samples 80 --out-dir results_runpod/phase19_structural_rmt_costaware_smoke_local_v1
+```
+
+Result: passed in about 164 seconds.
+
+Best smoke candidate:
+
+- Family: `stop_v2`
+- Sharpe: 1.064
+- Annual return: 10.79%
+- MDD: -9.21%
+- Triple: true
+- Normalized minimum target margin: 0.064
+- Bootstrap triple success with 80 samples: 42.5%
+
+Interpretation:
+
+- The selected improvement was not the standalone RMT brake. The first useful effect came from execution-aware stop-loss re-entry: cooldown, transition fractions, turnover budget, cost floor, and RMT-scaled re-entry.
+- This is a promising smoke result because it improves Sharpe versus the Phase 18 final reference while keeping return and MDD inside the triple target. It still needs a larger RunPod run and stronger bootstrap.
+
+## Next Run
+
+Completed below.
+
+## 2026-04-25 RunPod Structural V1
+
+RunPod command:
+
+```bash
+python scripts/run_phase18_nonleveraged_v2_benchmark.py --quick --top-k 2 --save-top 12 --trade-cost-bps 10 --bootstrap-samples 500 --out-dir results_runpod/phase19_structural_rmt_costaware_quick_runpod_v2
+```
+
+Result path:
+
+- `results_runpod/phase19_structural_rmt_costaware_quick_runpod_v2`
+- `logs/phase19_structural_rmt_costaware_quick_runpod_v2.log`
+
+Run metadata:
+
+- Mode: quick structural grid, staged `top_k=2`.
+- Audited evaluations: 788.
+- Trade cost: 10 bps.
+- Bootstrap: 500 circular block samples, 6-month block size.
+- Upstream PIT snapshot archived in the output directory with hashes.
+
+Best candidate:
+
+- Family: `stop_v2`
+- Mechanism: execution-aware stateful stop-loss with cooldown, transition fractions, monthly turnover budget, cost floor, and RMT-scaled re-entry.
+- Sharpe: 1.064
+- Annual return: 10.79%
+- MDD: -9.21%
+- Triple: true
+- Normalized minimum target margin: 0.064
+- Robust selection score: 0.141
+
+Comparison to the Phase 18 thesis-safe audited final:
+
+- Phase 18 final: Sharpe 1.016, return 11.00%, MDD -9.31%, bootstrap triple success 27.6%, 20 bps cost broke the triple.
+- Phase 19 Structural V1: Sharpe 1.064, return 10.79%, MDD -9.21%, bootstrap triple success 29.6%, 20 bps cost still triple.
+- Interpretation: V1 improves Sharpe, drawdown headroom, and cost robustness, but gives up about 21 bps of annual return versus the Phase 18 final. It is a better structural starting point, not a final thesis-quality victory.
+
+Cost sensitivity:
+
+- 0 bps: Sharpe 1.114, return 11.30%, MDD -8.96%, triple true.
+- 5 bps: Sharpe 1.095, return 11.09%, MDD -9.09%, triple true.
+- 10 bps: Sharpe 1.064, return 10.79%, MDD -9.21%, triple true.
+- 20 bps: Sharpe 1.013, return 10.30%, MDD -9.45%, triple true.
+
+Bootstrap validation:
+
+- Sharpe sample 1.064, 95% CI [0.581, 1.674].
+- Annual return sample 10.79%, 95% CI [5.83%, 16.12%].
+- MDD sample -9.21%, 95% CI [-17.05%, -7.73%].
+- Triple success rate mean 29.6%.
+- Interpretation: the full-sample triple is valid, but robustness is still weak. The bootstrap distribution still frequently violates one of the three targets, so this cannot be represented as statistically secure yet.
+
+Subperiod stability:
+
+- Full sample: triple true.
+- Pre-COVID expansion: return 8.83%, triple false.
+- COVID recovery: triple true.
+- Inflation tightening: Sharpe 0.823, triple false.
+- Post-2023 extension: triple true.
+- Calendar 2025: triple true.
+- Interpretation: the inflation-tightening Sharpe failure remains the key structural weakness.
+
+Leave-one-layer-out ablation:
+
+- `no_s1`: Sharpe 0.997, return 10.06%, MDD -10.69%, triple false.
+- `no_stop`: Sharpe 1.023, return 10.60%, MDD -10.58%, triple false.
+- `no_s3`: Sharpe 1.028, return 10.16%, MDD -9.33%, triple true.
+- `no_mix`: Sharpe 1.066, return 10.78%, MDD -9.57%, triple true.
+- `no_srb`: Sharpe 1.086, return 11.38%, MDD -9.33%, triple true.
+- Interpretation: vol targeting and stop-loss execution are currently essential for drawdown control. SRB is suspect because removing it improved Sharpe and return while preserving the triple.
+
+Technical audit notes:
+
+- Fixed an audit/export bug discovered after the first RunPod run: when a single-family record won, `config_json` stored only the tested component, so trade-cost sensitivity and component ablation were exported as empty CSVs.
+- Added resolved full overlay config export via `resolved_config_json`, so single-family winners are reproducible and can be audited with the same downstream tools as full-stack/unified winners.
+- Confirmed that RMT standalone brake was not the selected improvement. `brake_v2` best failed MDD slightly at about -10.04%, so RMT crowding should remain a conditional input rather than a standalone brake for now.
+- Confirmed that the selected stop-loss logic uses PIT regime data and realized average executed monthly weights; no future backfill is used.
+
+## Next Structural Direction
+
+- Investigate SRB replacement or SRB gating first, because `no_srb` improved Sharpe and return in the V1 ablation without breaking MDD.
+- Target inflation-tightening Sharpe specifically, likely through an inflation/stagflation expert, carry-aware commodity/TIPS sleeve, or regime-specific defensive allocation rather than global hyperparameter tuning.
+- Keep the robust target-margin selection rule. It correctly rejected higher-return but thinner-MDD-headroom stacks in favor of a candidate with better minimum target cushion.
+- Add a stricter robustness gate for future searches: require full-sample triple, 20 bps triple, and improved inflation-tightening Sharpe before spending time on fine hyperparameter optimization.
