@@ -335,3 +335,21 @@ This means the previous Phase 19 triple remains a useful overlay result, but fre
 - When fresh upstream is complete, queue will run:
   - quick fresh overlay verification to `results_runpod/phase19_fresh_upstream_overlay_quick_v1`
   - structural V2 fresh-upstream search to `results_runpod/phase19_structural_v2_fresh_upstream_v1`
+
+### 2026-04-26 PIT warm-up correction and fresh v2 restart
+
+- Technical audit found that `run_walkforward.py` used `regime_aligned.ffill().bfill()` for 4-state regime rows after reindexing.
+- This contradicted the PIT generator intent: early pre-evaluation rows in `regime_4state_pit.csv` should remain non-future-filled and become neutral downstream.
+- Risk: early 2008-2009 training rows could receive future PIT regime states. The direct OOS period starts in 2016, but thesis-safe language should not tolerate this warm-up contamination.
+- Fix applied locally and uploaded to RunPod:
+  - `ffill()` known past rows
+  - fill any remaining initial NaNs with neutral `{Prob_Bull: 0.25, Prob_Sideways: 0.25, Prob_Correction: 0.25, Prob_Crisis: 0.25}`
+- The first fresh RunPod regeneration was stopped.
+- Partial upstream files in `results_runpod/phase17/step1_phase19_fresh_overnight_v1` were removed before restart to prevent the queue from consuming mixed old/new outputs.
+- Fresh v2 regeneration is now running from scratch.
+- Fresh v2 log:
+  - `/workspace/Decision-Aware-Tail-Risk-Optimization/logs/phase19_fresh_upstream_overnight_v2.nohup.log`
+- Fresh v2 queue log:
+  - `/workspace/Decision-Aware-Tail-Risk-Optimization/logs/phase19_overnight_fresh_queue_v2.nohup.log`
+- Confirmed log message:
+  - `8 missing dates, forward-filling then neutral-filling initial gaps`

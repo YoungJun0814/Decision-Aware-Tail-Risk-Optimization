@@ -843,8 +843,17 @@ def main():
         regime_aligned = regime_df.reindex(dates)
         missing = regime_aligned.isna().any(axis=1).sum()
         if missing > 0:
-            print(f"  [WARNING] {missing} missing dates, forward-filling")
-            regime_aligned = regime_aligned.ffill().bfill()
+            print(f"  [WARNING] {missing} missing dates, forward-filling then neutral-filling initial gaps")
+            regime_aligned = regime_aligned.ffill()
+            neutral_regime = pd.Series(
+                {
+                    "Prob_Bull": 0.25,
+                    "Prob_Sideways": 0.25,
+                    "Prob_Correction": 0.25,
+                    "Prob_Crisis": 0.25,
+                }
+            )
+            regime_aligned = regime_aligned.fillna(neutral_regime)
         regime_probs_np = regime_aligned.values
         if np.isnan(regime_probs_np).any():
             regime_probs_np = np.ones((n_samples, CONFIG['regime_dim'])) / CONFIG['regime_dim']

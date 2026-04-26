@@ -258,3 +258,31 @@ Queue log:
 - `/workspace/Decision-Aware-Tail-Risk-Optimization/logs/phase19_overnight_fresh_queue_v1.nohup.log`
 
 The key next question is whether `PHASE19_STRUCT_15_srb_off_expert_slower_reentry` remains triple-target on the fresh R6/R7 upstream sleeves.
+
+### PIT warm-up audit correction
+
+A second technical audit issue was found after starting the first fresh regeneration:
+
+- `data/processed/regime_4state_pit.csv` intentionally leaves early pre-evaluation rows as NaN.
+- The PIT generator comment says downstream loaders should neutral-fill these rows and avoid future backfill.
+- `run_walkforward.py` was instead doing `regime_aligned.ffill().bfill()` after reindexing.
+- This could backfill early 2008-2009 training rows from later PIT regime estimates.
+- The direct OOS test period starts in 2016, so this was mainly an early training warm-up contamination risk, but it is inconsistent with the thesis-safe PIT claim.
+
+Fix:
+
+- Changed the upstream model regime alignment to `ffill()` followed by neutral `{0.25, 0.25, 0.25, 0.25}` fill for remaining initial gaps.
+- Stopped the first fresh RunPod regeneration.
+- Removed the partial required upstream artifacts so the queue cannot proceed from invalid mixed outputs.
+- Restarted fresh upstream from scratch.
+
+Current fresh-v2 RunPod logs:
+
+- Upstream regeneration: `/workspace/Decision-Aware-Tail-Risk-Optimization/logs/phase19_fresh_upstream_overnight_v2.nohup.log`
+- Queue: `/workspace/Decision-Aware-Tail-Risk-Optimization/logs/phase19_overnight_fresh_queue_v2.nohup.log`
+
+Observed confirmation in the new log:
+
+- `8 missing dates, forward-filling then neutral-filling initial gaps`
+
+This v2 regeneration supersedes the earlier v1 fresh run.
