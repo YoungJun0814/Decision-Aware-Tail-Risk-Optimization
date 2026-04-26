@@ -166,6 +166,25 @@ def build_methodology_benchmarks() -> dict[str, BenchmarkSpec]:
     }
 
 
+def ff3_fitted_model_returns(phase19_returns: pd.Series) -> pd.Series:
+    """Ex-post Fama-French 3-factor fitted return for Phase 19.
+
+    This is an explanatory factor-model curve, not an independently investable
+    allocation benchmark. It is included in the methodology figure because it
+    answers the visual question: how much of Phase 19's path is captured by a
+    traditional FF3 factor model?
+    """
+    factors = load_or_download_factors(pd.Timestamp(phase19_returns.index.max()))
+    aligned = pd.DataFrame({"phase19": phase19_returns}).join(factors, how="inner").dropna()
+    y = aligned["phase19"] - aligned["RF"]
+    x = sm.add_constant(aligned[["Mkt-RF", "SMB", "HML"]])
+    fit = sm.OLS(y, x).fit()
+    fitted = fit.predict(x) + aligned["RF"]
+    fitted = fitted.reindex(phase19_returns.index)
+    fitted.name = "FF3 fitted"
+    return fitted
+
+
 def build_methodology_returns() -> tuple[pd.DataFrame, pd.DataFrame, pd.Series]:
     phase19 = load_phase19_returns()
     asset_returns = pd.read_csv(ASSET_RETURNS_PATH, index_col="Date", parse_dates=True).sort_index()
@@ -174,7 +193,9 @@ def build_methodology_returns() -> tuple[pd.DataFrame, pd.DataFrame, pd.Series]:
     series = {"Phase 19 current": phase19}
     descriptions = {
         "Phase 19 current": "Latest canonical candidate PHASE19_STRUCT_01_phase19_seed_config.",
+        "FF3 fitted": "Ex-post Fama-French 3-factor fitted values for Phase 19 excess returns; explanatory factor model, not an investable allocation benchmark.",
     }
+    series["FF3 fitted"] = ff3_fitted_model_returns(phase19)
     for name, spec in build_methodology_benchmarks().items():
         series[name] = simulate_monthly_rebalanced(asset_returns, spec.weight_fn, TRADE_COST_BPS)
         descriptions[name] = spec.description
@@ -186,6 +207,13 @@ def build_methodology_returns() -> tuple[pd.DataFrame, pd.DataFrame, pd.Series]:
         & (metrics["annual_return"] >= 0.10)
         & (metrics["mdd"] >= -0.10)
     )
+    metrics["benchmark_type"] = "allocation"
+    metrics.loc["Phase 19 current", "benchmark_type"] = "candidate"
+    if "FF3 fitted" in metrics.index:
+        metrics.loc["FF3 fitted", "benchmark_type"] = "factor_fitted_explanatory"
+    metrics["triple_display"] = metrics["triple"].map(lambda value: "PASS" if bool(value) else "FAIL")
+    if "FF3 fitted" in metrics.index:
+        metrics.loc["FF3 fitted", "triple_display"] = "FIT"
     metrics["description"] = pd.Series(descriptions)
     return returns, metrics, pd.Series(descriptions, name="description")
 
@@ -194,6 +222,7 @@ def plot_methodology_target_region(returns: pd.DataFrame, metrics: pd.DataFrame,
     plt.style.use("seaborn-v0_8-whitegrid")
     order = [
         "Phase 19 current",
+        "FF3 fitted",
         "60/40 SPY/IEF",
         "Equal Weight 13",
         "Inverse Vol 13",
@@ -205,6 +234,7 @@ def plot_methodology_target_region(returns: pd.DataFrame, metrics: pd.DataFrame,
     order = [name for name in order if name in returns.columns]
     colors = {
         "Phase 19 current": "#b11226",
+        "FF3 fitted": "#111827",
         "60/40 SPY/IEF": "#2563eb",
         "Equal Weight 13": "#8b5cf6",
         "Inverse Vol 13": "#059669",
@@ -222,7 +252,8 @@ def plot_methodology_target_region(returns: pd.DataFrame, metrics: pd.DataFrame,
         lw = 3.2 if name == "Phase 19 current" else 1.8
         alpha = 1.0 if name == "Phase 19 current" else 0.78
         zorder = 5 if name == "Phase 19 current" else 2
-        ax_cum.plot(wealth.index, wealth[name], label=name, color=colors.get(name), lw=lw, alpha=alpha, zorder=zorder)
+        linestyle = "--" if name == "FF3 fitted" else "-"
+        ax_cum.plot(wealth.index, wealth[name], label=name, color=colors.get(name), lw=lw, alpha=alpha, zorder=zorder, linestyle=linestyle)
     ax_cum.set_title("Cumulative Growth", fontsize=13, fontweight="bold")
     ax_cum.set_ylabel("Wealth")
     ax_cum.legend(ncol=2, fontsize=8.5, frameon=True)
@@ -241,8 +272,10 @@ def plot_methodology_target_region(returns: pd.DataFrame, metrics: pd.DataFrame,
         row = metrics.loc[name]
         size = 145 if name == "Phase 19 current" else 80
         edge = "black" if name == "Phase 19 current" else "white"
-        ax_ret_mdd.scatter(row["mdd"], row["annual_return"], s=size, color=colors.get(name), edgecolor=edge, linewidth=1.0, zorder=4)
-        ax_ret_mdd.annotate(name, (row["mdd"], row["annual_return"]), xytext=(5, 4), textcoords="offset points", fontsize=8)
+        marker = "D" if name == "FF3 fitted" else "o"
+        ax_ret_mdd.scatter(row["mdd"], row["annual_return"], s=size, color=colors.get(name), edgecolor=edge, linewidth=1.0, zorder=4, marker=marker)
+        offset = (7, 10) if name == "FF3 fitted" else (5, -14) if name == "Phase 19 current" else (5, 4)
+        ax_ret_mdd.annotate(name, (row["mdd"], row["annual_return"]), xytext=offset, textcoords="offset points", fontsize=8)
     ax_ret_mdd.set_xlim(x_min, x_max)
     ax_ret_mdd.set_ylim(y_min_return, y_max_return)
     ax_ret_mdd.set_title("Return vs MDD Target Region", fontsize=13, fontweight="bold")
@@ -258,7 +291,8 @@ def plot_methodology_target_region(returns: pd.DataFrame, metrics: pd.DataFrame,
         row = metrics.loc[name]
         size = 145 if name == "Phase 19 current" else 80
         edge = "black" if name == "Phase 19 current" else "white"
-        ax_sharpe_mdd.scatter(row["mdd"], row["sharpe"], s=size, color=colors.get(name), edgecolor=edge, linewidth=1.0, zorder=4)
+        marker = "D" if name == "FF3 fitted" else "o"
+        ax_sharpe_mdd.scatter(row["mdd"], row["sharpe"], s=size, color=colors.get(name), edgecolor=edge, linewidth=1.0, zorder=4, marker=marker)
         ax_sharpe_mdd.annotate(name, (row["mdd"], row["sharpe"]), xytext=(5, 4), textcoords="offset points", fontsize=8)
     ax_sharpe_mdd.set_xlim(x_min, x_max)
     ax_sharpe_mdd.set_ylim(y_min_sharpe, y_max_sharpe)
@@ -267,11 +301,10 @@ def plot_methodology_target_region(returns: pd.DataFrame, metrics: pd.DataFrame,
     ax_sharpe_mdd.set_ylabel("Sharpe")
     ax_sharpe_mdd.xaxis.set_major_formatter(lambda x, pos: f"{x:.0%}")
 
-    display = metrics.loc[order, ["sharpe", "annual_return", "mdd", "triple"]].copy()
+    display = metrics.loc[order, ["sharpe", "annual_return", "mdd", "triple_display"]].copy()
     display["sharpe"] = display["sharpe"].map(lambda x: f"{x:.2f}")
     display["annual_return"] = display["annual_return"].map(lambda x: f"{x:.2%}")
     display["mdd"] = display["mdd"].map(lambda x: f"{x:.2%}")
-    display["triple"] = display["triple"].map(lambda x: "PASS" if bool(x) else "FAIL")
     ax_table.axis("off")
     table = ax_table.table(
         cellText=display.values,
@@ -290,7 +323,7 @@ def plot_methodology_target_region(returns: pd.DataFrame, metrics: pd.DataFrame,
     fig.text(
         0.5,
         0.955,
-        "Same monthly OOS period; traditional methodology benchmarks include 10 bps rebalance costs",
+        "Same monthly OOS period; allocation benchmarks include 10 bps rebalance costs; FF3 is ex-post fitted",
         ha="center",
         va="top",
         fontsize=10,
@@ -547,7 +580,7 @@ def main() -> None:
 
     print(f"[OK] Saved methodology outputs to {OUT_DIR}")
     print("\nMethodology metrics:")
-    display = methodology_metrics[["sharpe", "annual_return", "mdd", "triple"]].copy()
+    display = methodology_metrics[["sharpe", "annual_return", "mdd", "triple_display"]].copy()
     display["annual_return"] = display["annual_return"].map(lambda x: f"{x:.2%}")
     display["mdd"] = display["mdd"].map(lambda x: f"{x:.2%}")
     print(display.to_string(float_format=lambda x: f"{x:.3f}"))

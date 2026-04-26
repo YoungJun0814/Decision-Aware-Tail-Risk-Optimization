@@ -90,23 +90,25 @@ Factor cumulative 결과:
 
 ## 전통 방법론 비교 결과
 
-평가 기간은 2016-07-31부터 2025-12-31까지다. 전통 방법론 벤치마크에는 월간 리밸런싱 시 10 bps 거래비용을 적용했다.
+평가 기간은 2016-07-31부터 2025-12-31까지다. 전통 방법론 벤치마크에는 월간 리밸런싱 시 10 bps 거래비용을 적용했다. `FF3 fitted`는 사용자의 요청에 따라 같은 그래프에 추가했지만, 이는 독립 투자전략이 아니라 Phase 19 월간 초과수익률을 Fama-French 3요인으로 ex-post 적합한 설명 모델이다. 따라서 표의 Triple 칸에는 `FIT`로 표시했다.
 
 | 전략 | Sharpe | 연율 수익률 | MDD | Triple |
 | --- | ---: | ---: | ---: | --- |
-| Phase 19 current | 1.131 | 10.84% | -9.61% | True |
-| 60/40 SPY/IEF | 0.934 | 9.49% | -20.54% | False |
-| Equal Weight 13 | 0.846 | 8.06% | -14.11% | False |
-| Inverse Vol 13 | 0.891 | 5.57% | -12.04% | False |
-| Minimum Variance 13 | 0.730 | 3.61% | -8.30% | False |
-| HRP 13 | 1.591 | 2.78% | -3.48% | False |
-| Permanent Portfolio | 0.964 | 7.27% | -16.18% | False |
-| All Weather Simple | 0.619 | 5.67% | -21.56% | False |
+| Phase 19 current | 1.131 | 10.84% | -9.61% | PASS |
+| FF3 fitted | 1.964 | 10.84% | -7.32% | FIT |
+| 60/40 SPY/IEF | 0.934 | 9.49% | -20.54% | FAIL |
+| Equal Weight 13 | 0.846 | 8.06% | -14.11% | FAIL |
+| Inverse Vol 13 | 0.891 | 5.57% | -12.04% | FAIL |
+| Minimum Variance 13 | 0.730 | 3.61% | -8.30% | FAIL |
+| HRP 13 | 1.591 | 2.78% | -3.48% | FAIL |
+| Permanent Portfolio | 0.964 | 7.27% | -16.18% | FAIL |
+| All Weather Simple | 0.619 | 5.67% | -21.56% | FAIL |
 
 핵심 해석:
 
 ```text
-현재 Phase 19 후보만 Sharpe >= 1, return >= 10%, MDD >= -10%를 동시에 만족한다.
+독립적인 long-only allocation benchmark 중에서는 현재 Phase 19 후보만 Sharpe >= 1, return >= 10%, MDD >= -10%를 동시에 만족한다.
+FF3 fitted는 같은 target 영역에 들어가지만, 이는 Phase 19 수익률을 사후적으로 적합한 설명선이므로 투자전략 benchmark로 PASS 처리하지 않는다.
 HRP는 Sharpe와 MDD는 좋지만 return이 너무 낮다.
 60/40, Equal Weight, Permanent Portfolio, All Weather는 return 또는 MDD 조건을 충족하지 못한다.
 ```
