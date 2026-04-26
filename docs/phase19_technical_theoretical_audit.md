@@ -9,7 +9,10 @@ This audit records issues found while preparing the overnight fresh end-to-end v
 - Current fresh-v2 continuation queue log: `/workspace/Decision-Aware-Tail-Risk-Optimization/logs/phase19_overnight_fresh_queue_v2.nohup.log`
 - Fresh overlay quick result: Sharpe 1.077, annual return 10.45%, MDD -10.60%, triple false.
 - Fresh overlay seed plus policy cash gate result: Sharpe 1.084, annual return 10.41%, MDD -9.81%, triple true at 10 bps.
-- Active refinement run: `/workspace/Decision-Aware-Tail-Risk-Optimization/logs/phase19_cashgate_refine_fresh_overlay_seed_v1.nohup.log`
+- Broad cash-gate refinement result: Sharpe 1.125, annual return 11.08%, MDD -9.74%, triple true at 10 bps; 20 bps stress missed MDD by about 6 bps.
+- Micro cash-gate result: Sharpe 1.113, annual return 10.79%, MDD -9.64%, triple true at 10 bps.
+- Micro cash-gate 20 bps stress result: Sharpe 1.058, annual return 10.28%, MDD -9.76%, triple true.
+- Full audit output: `results_runpod/phase19_cashgate_micro_audit_v1`
 
 ## Fixed Issues
 
@@ -56,13 +59,21 @@ This audit records issues found while preparing the overnight fresh end-to-end v
 - Overlay regime rows are shifted by one month via `shift_regime_to_decision_time()` and neutral-filled for missing rows.
 - Intramonth stop-loss logic uses daily returns within the evaluated month to simulate execution. Reported weights are realized average executed weights, not pre-stop target weights.
 
+### Latent optional-feature bfill risk
+
+- Additional `ffill().bfill()` patterns remain in optional feature paths such as VIX term structure, yield-curve features, and macro/VIX alignment inside the data loader.
+- The current fresh Phase 19 run uses `--no_nfci`, PIT HMM regimes, R6 E2E, and R7 EA-MIDAS. The FRED macro path is inactive because `FRED_API_KEY` is not configured.
+- These bfill paths are therefore not the primary driver of the current micro cash-gate result, but they should be hardened before enabling those optional features in a thesis-final run.
+- Recommended hardening policy: replace future backfill with forward fill plus explicit neutral initial fill, median initial fill based only on the training window, or a documented missingness indicator.
+
 ## Remaining Thesis Risks
 
 - Same-OOS structural search can still overfit. The current structural V2 result should be described as a candidate selected on the OOS evaluation sample, not an unbiased final estimate.
 - Bootstrap and PSR diagnostics reduce but do not eliminate selection-bias risk.
-- Fresh-v2 validation now shows that the triple target can survive a true end-to-end rerun at 10 bps after adding the policy cash gate, but the result is thin.
-- The 20 bps transaction-cost stress still fails for the current cash-gate winner: Sharpe 1.021, return 9.83%, MDD -10.15%.
-- Bootstrap triple success remains weak at about 24.6%, so this is a candidate, not a statistically secure final result.
+- Fresh-v2 validation now shows that the triple target can survive a true end-to-end rerun after adding the policy cash gate, and the micro cash-gate variant also survives 20 bps transaction-cost stress.
+- The result is still a selected candidate, not a statistically secure final result.
+- Bootstrap triple success for the latest audited micro candidate is 27.9%, so the full-sample point estimate is materially better than the bootstrap robustness estimate.
+- Inflation-tightening and post-2023 subperiods do not independently pass the full triple target, even though their MDD remains controlled.
 - QuantStats/vectorbt can be useful for independent reporting checks, but the custom simulator remains necessary because of PIT regime timing and realized intramonth execution semantics.
 
 ## Policy Cash-Gate Theoretical Check
@@ -70,6 +81,23 @@ This audit records issues found while preparing the overnight fresh end-to-end v
 - The policy cash gate is causal: it uses only prior R6/R7 trailing losses, prior realized volatility, and decision-time PIT regime probabilities.
 - It is not a post-hoc return overlay. It changes monthly target weights before daily intramonth stop-loss simulation and therefore flows through transaction costs, realized average weights, and end-of-month drift.
 - The gate is economically interpretable as a crash-risk governor: when both upstream sleeves recently lost money and regime/vol stress is elevated, it caps risky exposure and raises the BIL floor.
-- The current best gate activates defense in about 8.77% of months and caution in about 0.88% of months, so it is sparse rather than permanently de-risked.
-- The `no_policy` ablation fails MDD at -10.60%, while the full policy candidate reaches -9.81% MDD. This supports the claim that the gate addresses the diagnosed multi-asset stress failure mode.
+- The latest micro gate activates defense in about 9.65% of months and holds about 4.15% average cash, so it is sparse rather than permanently de-risked.
+- The latest `no_policy` ablation fails MDD at -10.87%, while the full micro candidate reaches -9.64% MDD. This supports the claim that the gate addresses the diagnosed multi-asset stress failure mode.
+- The latest `no_stop` ablation fails MDD at -12.12%, so the cash gate should be framed as complementary to the intramonth stop layer, not as a replacement for it.
 - Thesis wording should avoid saying the cash gate is independently validated. It is a selected structural candidate and still needs cost-stress, subperiod, bootstrap, PSR, and ideally a preregistered holdout or nested-selection discussion.
+
+## Latest Audited Candidate
+
+Best current candidate:
+
+- Label: `micro_lf0.018_sf0.08_r0.60_cf0.32_crisis_only_db005f095`
+- Full sample: 2016-07-31 to 2025-12-31, 114 monthly observations.
+- 10 bps: Sharpe 1.113302, annual return 10.7936%, MDD -9.6370%, triple true.
+- 20 bps stress: Sharpe 1.058167, annual return 10.2812%, MDD -9.7619%, triple true.
+- PSR P(SR > 1): 63.37%.
+- Bootstrap triple success with 1000 six-month block samples: 27.9%.
+
+Thesis-safe claim:
+
+- A causally timed, non-leveraged, fresh-regenerated structural candidate can meet the stated full-sample triple target under 10 bps and 20 bps cost assumptions.
+- The result should be presented with explicit selection-bias caveats, bootstrap uncertainty, and subperiod limitations.

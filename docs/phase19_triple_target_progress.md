@@ -373,3 +373,88 @@ Status:
 - It is not yet robust enough for final thesis claims because the 20 bps stress test and bootstrap success rate remain weak.
 - Next active run: `scripts/run_phase19_cashgate_refine_search.py`, output `results_runpod/phase19_cashgate_refine_fresh_overlay_seed_v1`, log `logs/phase19_cashgate_refine_fresh_overlay_seed_v1.nohup.log`.
 - Refinement target: keep the 10 bps triple while improving 20 bps cost-stress return/MDD headroom through policy-gate neighborhood, SRB return-recovery variants, and rebalance guards.
+
+## Fresh micro cash-gate refinement and audit
+
+The broad cash-gate refinement improved the fresh result but still missed the
+20 bps stress MDD target by about 6 bps. A narrower stress-first micro search
+was then run around that winner.
+
+Micro-search command:
+
+```bash
+python scripts/run_phase19_cashgate_micro_search.py \
+  --upstream-dir results_runpod/phase17/step1_phase19_fresh_overnight_v1 \
+  --seed-result results_runpod/phase19_fresh_upstream_overlay_quick_v1/best_overlay_v2_nonlev.json \
+  --out-dir results_runpod/phase19_cashgate_micro_fresh_overlay_seed_v1 \
+  --trade-cost-bps 10 \
+  --cost-stress-bps 20 \
+  --replay-top 36 \
+  --save-top 24
+```
+
+Best micro candidate:
+
+- Label: `micro_lf0.018_sf0.08_r0.60_cf0.32_crisis_only_db005f095`
+- Mechanism: keep the fresh hard-mix overlay seed, retain the causal trailing-loss policy gate, use a 60% defense risk cap and 32% defense cash floor, keep crisis-only SRB risk reduction, and use a small rebalance deadband.
+- 10 bps result: Sharpe 1.113, annual return 10.79%, MDD -9.64%, triple true.
+- 20 bps stress result: Sharpe 1.058, annual return 10.28%, MDD -9.76%, triple true.
+- Average cash weight: 4.15%.
+- Policy defense rate: 9.65%.
+- Average monthly turnover cost at 10 bps: 0.0498%.
+- Stress-first search coverage: 84 of 144 candidates passed the 20 bps triple target; the replayed top 36 stress candidates all remained triple-target at 10 bps.
+
+Full audit command:
+
+```bash
+PYTHONUNBUFFERED=1 python scripts/run_phase19_structural_v2_search.py \
+  --upstream-dir results_runpod/phase17/step1_phase19_fresh_overnight_v1 \
+  --seed-result results_runpod/phase19_cashgate_micro_fresh_overlay_seed_v1/best_overlay_v2_nonlev.json \
+  --out-dir results_runpod/phase19_cashgate_micro_audit_v1 \
+  --trade-cost-bps 10 \
+  --cost-stress-bps 20 \
+  --bootstrap-samples 1000 \
+  --save-top 24
+```
+
+Full-audit confirmation:
+
+- Audit winner: `PHASE19_STRUCT_01_phase19_seed_config`
+- 10 bps: Sharpe 1.113302, annual return 10.7936%, MDD -9.6370%, triple true.
+- 20 bps stress: Sharpe 1.058167, annual return 10.2812%, MDD -9.7619%, triple true.
+- 0 bps sensitivity: Sharpe 1.172641, annual return 11.3610%, MDD -9.7248%, triple true.
+- 5 bps sensitivity: Sharpe 1.145688, annual return 11.0844%, MDD -9.4803%, triple true.
+- 10 bps sensitivity: Sharpe 1.113302, annual return 10.7936%, MDD -9.6370%, triple true.
+- 20 bps sensitivity: Sharpe 1.058167, annual return 10.2812%, MDD -9.7619%, triple true.
+- PSR P(SR > 1): 63.37%.
+- PSR P(SR > 0): 99.96%.
+- Bootstrap triple success with 1000 six-month block samples: 27.9%.
+- Bootstrap Sharpe 95% CI: [0.585, 1.657].
+- Bootstrap annual return 95% CI: [5.62%, 15.89%].
+- Bootstrap MDD 95% CI: [-18.27%, -6.76%].
+
+Subperiod behavior:
+
+- Full sample, 2016-07-31 to 2025-12-31, 114 months: Sharpe 1.113, annual return 10.79%, MDD -9.64%, triple true.
+- Pre-COVID expansion, 2016-07-31 to 2019-12-31: Sharpe 1.180, annual return 10.51%, MDD -9.51%, triple true.
+- COVID recovery, 2020-01-31 to 2021-12-31: Sharpe 1.403, annual return 16.17%, MDD -5.89%, triple true.
+- Inflation tightening, 2022-01-31 to 2023-12-31: Sharpe 0.780, annual return 9.01%, MDD -9.64%, triple false.
+- Post-2023 extension, 2024-01-31 to 2025-12-31: Sharpe 1.084, annual return 7.70%, MDD -6.76%, triple false.
+- Calendar 2025: Sharpe 2.296, annual return 12.34%, MDD -2.10%, triple true.
+
+Ablation:
+
+- Full candidate: Sharpe 1.113, return 10.79%, MDD -9.64%, triple true.
+- `no_policy`: Sharpe 1.106, return 10.83%, MDD -10.87%, triple false.
+- `no_stop`: Sharpe 1.148, return 11.24%, MDD -12.12%, triple false.
+- `no_srb`: Sharpe 1.142, return 11.47%, MDD -9.98%, triple true.
+- `no_s3`: Sharpe 1.073, return 10.05%, MDD -9.49%, triple true.
+- `no_mix`: Sharpe 1.081, return 10.47%, MDD -9.85%, triple true.
+- `no_rebalance`: Sharpe 1.121, return 11.01%, MDD -9.66%, triple true.
+
+Interpretation:
+
+- This is the first Phase 19 candidate that passes the triple target after a true fresh upstream regeneration, after the PIT warm-up fix, and under both 10 bps and 20 bps transaction-cost assumptions.
+- The policy cash gate and intramonth stop layer are essential for drawdown control. Removing either breaks the MDD target.
+- The candidate is promising but not thesis-final by itself. Bootstrap triple success remains low and two shorter subperiods miss the full triple target, so final paper wording should present it as a selected structural candidate with robustness diagnostics rather than as an unbiased out-of-sample guarantee.
+- Next best use of overnight time is independent metric verification, optional bfill/look-ahead hardening in inactive feature paths, and a preregistered/nested-style selection narrative to reduce thesis methodology risk.
