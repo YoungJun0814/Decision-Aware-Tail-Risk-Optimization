@@ -1,0 +1,9 @@
+strategy,description
+Phase 19 current,Latest canonical candidate PHASE19_STRUCT_01_phase19_seed_config.
+60/40 SPY/IEF,Classic monthly rebalanced equity/intermediate Treasury allocation.
+Equal Weight 13,Naive 1/N allocation across the same 13-asset universe.
+Inverse Vol 13,Rolling inverse-volatility risk-parity proxy with a 25% single-asset cap.
+Minimum Variance 13,Rolling long-only minimum-variance portfolio using past 36 months.
+HRP 13,Rolling Hierarchical Risk Parity portfolio using past 36 months.
+Permanent Portfolio,Simplified stock/long-bond/gold/cash defensive allocation.
+All Weather Simple,Simplified stock/bond/gold/commodity all-weather proxy.
