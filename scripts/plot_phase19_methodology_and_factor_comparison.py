@@ -444,6 +444,84 @@ def plot_factor_alpha(summary: pd.DataFrame, out_path: Path) -> None:
     plt.close(fig)
 
 
+def factor_mimicking_returns(aligned: pd.DataFrame) -> pd.DataFrame:
+    """Build collateralized factor-mimicking return series.
+
+    Fama-French factors except RF are excess/long-short factor returns. Adding
+    RF gives a collateralized factor-mimicking portfolio return, which is more
+    comparable to a total-return wealth curve than plotting raw long-short
+    spreads alone. These are still not long-only allocation benchmarks.
+    """
+    required = ["phase19", "Mkt-RF", "SMB", "HML", "RMW", "CMA", "MOM", "RF"]
+    missing = [col for col in required if col not in aligned.columns]
+    if missing:
+        raise KeyError(f"Missing factor columns: {missing}")
+    out = pd.DataFrame(index=aligned.index)
+    out["Phase 19 current"] = aligned["phase19"]
+    out["US Market (Mkt-RF+RF)"] = aligned["Mkt-RF"] + aligned["RF"]
+    out["SMB factor + RF"] = aligned["SMB"] + aligned["RF"]
+    out["HML factor + RF"] = aligned["HML"] + aligned["RF"]
+    out["RMW factor + RF"] = aligned["RMW"] + aligned["RF"]
+    out["CMA factor + RF"] = aligned["CMA"] + aligned["RF"]
+    out["MOM factor + RF"] = aligned["MOM"] + aligned["RF"]
+    return out.dropna()
+
+
+def plot_factor_cumulative(factor_returns: pd.DataFrame, out_path: Path) -> pd.DataFrame:
+    plt.style.use("seaborn-v0_8-whitegrid")
+    order = [
+        "Phase 19 current",
+        "US Market (Mkt-RF+RF)",
+        "SMB factor + RF",
+        "HML factor + RF",
+        "RMW factor + RF",
+        "CMA factor + RF",
+        "MOM factor + RF",
+    ]
+    order = [name for name in order if name in factor_returns.columns]
+    colors = {
+        "Phase 19 current": "#b11226",
+        "US Market (Mkt-RF+RF)": "#374151",
+        "SMB factor + RF": "#7c3aed",
+        "HML factor + RF": "#0f766e",
+        "RMW factor + RF": "#2563eb",
+        "CMA factor + RF": "#d97706",
+        "MOM factor + RF": "#64748b",
+    }
+
+    wealth = (1.0 + factor_returns[order]).cumprod()
+    drawdown = wealth / wealth.cummax() - 1.0
+    metrics = pd.DataFrame({name: summarize(factor_returns[name]) for name in order}).T
+
+    fig, axes = plt.subplots(2, 1, figsize=(13.5, 8.0), gridspec_kw={"height_ratios": [1.35, 0.85]})
+    ax_cum, ax_dd = axes
+    for name in order:
+        lw = 3.0 if name == "Phase 19 current" else 1.7
+        alpha = 1.0 if name == "Phase 19 current" else 0.78
+        zorder = 5 if name == "Phase 19 current" else 2
+        ax_cum.plot(wealth.index, wealth[name], label=name, color=colors.get(name), lw=lw, alpha=alpha, zorder=zorder)
+        ax_dd.plot(drawdown.index, drawdown[name], label=name, color=colors.get(name), lw=lw, alpha=alpha, zorder=zorder)
+
+    ax_cum.set_title("Cumulative Growth: Phase 19 vs Collateralized Fama-French Factor-Mimicking Portfolios", fontsize=12.5, fontweight="bold")
+    ax_cum.set_ylabel("Wealth")
+    ax_cum.legend(ncol=2, fontsize=8.5, frameon=True)
+
+    ax_dd.set_title("Drawdown", fontsize=12.5, fontweight="bold")
+    ax_dd.set_ylabel("Drawdown")
+    ax_dd.yaxis.set_major_formatter(lambda y, pos: f"{y:.0%}")
+
+    note = (
+        "Note: FF factors are factor-mimicking long-short/excess-return series. "
+        "Adding RF creates collateralized factor curves; these are not long-only allocation benchmarks."
+    )
+    fig.suptitle("Fama-French Factor Cumulative Comparison", fontsize=15, fontweight="bold", y=0.985)
+    fig.text(0.5, 0.945, note, ha="center", va="top", fontsize=9)
+    fig.tight_layout(rect=[0, 0, 1, 0.90])
+    fig.savefig(out_path, dpi=220)
+    plt.close(fig)
+    return metrics
+
+
 def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -461,6 +539,11 @@ def main() -> None:
     factor_aligned.to_csv(OUT_DIR / "fama_french_factor_regression_aligned_data.csv", index_label="Date")
     plot_factor_alpha(factor_summary, OUT_DIR / "fama_french_alpha.png")
     plot_factor_alpha(factor_summary, OUT_DIR / "fama_french_alpha.pdf")
+    ff_cumulative_returns = factor_mimicking_returns(factor_aligned)
+    ff_cumulative_metrics = plot_factor_cumulative(ff_cumulative_returns, OUT_DIR / "fama_french_factor_cumulative.png")
+    plot_factor_cumulative(ff_cumulative_returns, OUT_DIR / "fama_french_factor_cumulative.pdf")
+    ff_cumulative_returns.to_csv(OUT_DIR / "fama_french_factor_cumulative_returns.csv", index_label="Date")
+    ff_cumulative_metrics.to_csv(OUT_DIR / "fama_french_factor_cumulative_metrics.csv", index_label="strategy")
 
     print(f"[OK] Saved methodology outputs to {OUT_DIR}")
     print("\nMethodology metrics:")
@@ -473,6 +556,13 @@ def main() -> None:
     factor_display = factor_summary[["model", "months", "alpha_annual", "alpha_tstat_hac", "alpha_pvalue_hac", "r_squared"]].copy()
     factor_display["alpha_annual"] = factor_display["alpha_annual"].map(lambda x: f"{x:.2%}")
     print(factor_display.to_string(index=False, float_format=lambda x: f"{x:.3f}"))
+
+    print("\nFactor cumulative metrics:")
+    ff_display = ff_cumulative_metrics[["sharpe", "annual_return", "mdd", "ending_wealth"]].copy()
+    ff_display["annual_return"] = ff_display["annual_return"].map(lambda x: f"{x:.2%}")
+    ff_display["mdd"] = ff_display["mdd"].map(lambda x: f"{x:.2%}")
+    ff_display["ending_wealth"] = ff_display["ending_wealth"].map(lambda x: f"{x:.2f}x")
+    print(ff_display.to_string(float_format=lambda x: f"{x:.3f}"))
 
 
 if __name__ == "__main__":

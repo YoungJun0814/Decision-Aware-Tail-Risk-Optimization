@@ -33,6 +33,45 @@ Source:
 - `F-F_Research_Data_5_Factors_2x3_CSV.zip`
 - `F-F_Momentum_Factor_CSV.zip`
 
+## Fama-French를 cumulative growth에 넣을 때의 해석
+
+Fama-French factor도 cumulative growth 그래프에 넣을 수 있다. 다만 해석상 주의가 필요하다.
+
+`Mkt-RF`는 시장 초과수익률이므로 `Mkt-RF + RF`를 사용하면 미국 시장 total-return proxy처럼 볼 수 있다. 반면 `SMB`, `HML`, `RMW`, `CMA`, `MOM`은 long-short factor-mimicking return이다. 따라서 이들을 `Ours`나 `60/40` 같은 long-only 포트폴리오와 완전히 같은 성격의 투자전략으로 보면 안 된다.
+
+이번 그래프에서는 factor에 RF를 더해 collateralized factor-mimicking portfolio처럼 표시했다.
+
+```text
+US Market total proxy = Mkt-RF + RF
+SMB collateralized factor = SMB + RF
+HML collateralized factor = HML + RF
+RMW collateralized factor = RMW + RF
+CMA collateralized factor = CMA + RF
+MOM collateralized factor = MOM + RF
+```
+
+그래프 제목/주석에도 “not long-only allocation benchmarks”라고 명시했다. 즉 본문 메인 비교보다는 factor attribution을 보조 설명하는 그림으로 쓰는 것이 안전하다.
+
+Factor cumulative 결과:
+
+| Series | Sharpe | 연율 수익률 | MDD | 종료 wealth |
+| --- | ---: | ---: | ---: | ---: |
+| Phase 19 current | 1.131 | 10.84% | -9.61% | 2.67x |
+| US Market (Mkt-RF+RF) | 0.973 | 15.43% | -24.83% | 3.82x |
+| SMB factor + RF | -0.010 | -0.10% | -23.13% | 0.94x |
+| HML factor + RF | 0.099 | 1.34% | -48.73% | 1.04x |
+| RMW factor + RF | 0.721 | 5.47% | -10.20% | 1.64x |
+| CMA factor + RF | 0.108 | 0.91% | -17.09% | 1.05x |
+| MOM factor + RF | 0.244 | 3.23% | -25.39% | 1.25x |
+
+해석:
+
+```text
+시장 factor는 더 높은 종료 wealth를 보이지만 MDD가 -24.83%로 triple target의 drawdown 조건을 크게 위반한다.
+다른 style factor들은 대부분 수익률이 낮거나 drawdown이 크다.
+따라서 cumulative factor curve를 보조적으로 제시해도 현재 모델의 "triple constraint balance" 메시지는 유지된다.
+```
+
 ## 생성 파일
 
 | 파일 | 내용 |
@@ -43,6 +82,8 @@ Source:
 | `results/phase19_methodology_benchmarks/methodology_benchmark_returns.csv` | 전통 방법론 월간 수익률 |
 | `results/phase19_methodology_benchmarks/fama_french_alpha.png` | factor-adjusted alpha 그래프 |
 | `results/phase19_methodology_benchmarks/fama_french_alpha.pdf` | factor-adjusted alpha PDF |
+| `results/phase19_methodology_benchmarks/fama_french_factor_cumulative.png` | Fama-French factor-mimicking 누적성장 비교 |
+| `results/phase19_methodology_benchmarks/fama_french_factor_cumulative.pdf` | Fama-French factor-mimicking 누적성장 PDF |
 | `results/phase19_methodology_benchmarks/fama_french_factor_regression_summary.csv` | factor 회귀 요약 |
 | `results/phase19_methodology_benchmarks/fama_french_factor_regression_coefficients.csv` | factor 회귀 계수 |
 | `scripts/plot_phase19_methodology_and_factor_comparison.py` | 재생산 스크립트 |
