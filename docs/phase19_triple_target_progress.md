@@ -510,3 +510,48 @@ Interpretation:
 - The saved trace is internally consistent and independently reproduces the full-sample 10 bps triple result.
 - The 20 bps triple result is read from the audit cost-sensitivity file because the 20 bps simulator can change execution/cost-floor behavior. It should not be approximated by subtracting the 10 bps cost trace twice.
 - This verification strengthens implementation confidence but does not remove selection bias or bootstrap uncertainty.
+
+## Temporal selection audit
+
+To make the selection-bias issue explicit, a temporal selection audit was added
+at `scripts/validate_phase19_temporal_selection.py`. It replays the saved
+micro cash-gate candidates and evaluates whether choosing on the earlier OOS
+segment carries into 2024-2025.
+
+RunPod command:
+
+```bash
+PYTHONUNBUFFERED=1 python scripts/validate_phase19_temporal_selection.py \
+  --upstream-dir results_runpod/phase17/step1_phase19_fresh_overnight_v1 \
+  --candidate-csv results_runpod/phase19_cashgate_micro_fresh_overlay_seed_v1/leaderboard.csv \
+  --out-dir results_runpod/phase19_temporal_selection_audit_v1 \
+  --costs 10 20 \
+  --limit 36
+```
+
+Output:
+
+- `results_runpod/phase19_temporal_selection_audit_v1/temporal_selection_summary.md`
+- `results_runpod/phase19_temporal_selection_audit_v1/temporal_selection_metrics.csv`
+
+Candidate counts:
+
+- 10 bps full-sample triples: 36 of 36.
+- 10 bps pre-2024 triples: 36 of 36.
+- 10 bps 2024-2025 triples: 0 of 36.
+- 10 bps 2022-2023 inflation triples: 0 of 36.
+- 20 bps full-sample triples: 36 of 36.
+- 20 bps pre-2024 triples: 36 of 36.
+- 20 bps 2024-2025 triples: 0 of 36.
+- 20 bps 2022-2023 inflation triples: 0 of 36.
+
+Pre-2024 selection check:
+
+- At 10 bps, the best pre-2024 selected candidate had pre-2024 Sharpe 1.117, return 11.31%, MDD -9.51%, triple true. Its 2024-2025 holdout had Sharpe 1.136, return 7.98%, MDD -6.66%, triple false. Full sample still passed.
+- At 20 bps, the best pre-2024 selected candidate had pre-2024 Sharpe 1.078, return 10.95%, MDD -9.66%, triple true. Its 2024-2025 holdout had Sharpe 1.066, return 7.50%, MDD -6.79%, triple false. Full sample still passed.
+
+Interpretation:
+
+- The latest Phase 19 family is robust in the full 2016-2025 sample and in the earlier OOS selection segment.
+- The model controls drawdown in 2024-2025 and 2022-2023, but these shorter windows do not independently meet the annual return target.
+- Thesis wording should therefore avoid subperiod-invariant claims. The safer claim is full-sample triple-target achievement with explicit subperiod limitations.

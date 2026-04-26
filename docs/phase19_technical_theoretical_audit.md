@@ -110,3 +110,13 @@ Thesis-safe claim:
 - Recomputed 10 bps metrics: Sharpe 1.113302, arithmetic annual return 10.7936%, geometric CAGR 10.8356%, annual vol 9.6951%, MDD -9.6370%.
 - Trace checks pass: weight sums have zero max error at displayed precision, minimum weight is 0, maximum gross exposure is 1, monthly return diagnostics match the returns trace, and average BIL weight is 4.1450%.
 - This is an implementation-confidence check only. It verifies saved-trace consistency, not unbiased model selection.
+
+## Temporal Selection Audit Status
+
+- Added `scripts/validate_phase19_temporal_selection.py` to replay the top 36 micro cash-gate configs under 10 bps and 20 bps costs.
+- RunPod output: `results_runpod/phase19_temporal_selection_audit_v1`.
+- All 36 candidates pass the full-sample triple target at both 10 bps and 20 bps.
+- All 36 candidates pass the pre-2024 segment at both 10 bps and 20 bps.
+- No candidate passes the standalone 2024-2025 or 2022-2023 inflation subperiod triple target at either cost level.
+- The misses are mainly return-target misses, not uncontrolled drawdown failures. Example 10 bps pre-2024 selected candidate: 2024-2025 Sharpe 1.136, return 7.98%, MDD -6.66%.
+- Thesis-safe implication: claim full-sample triple-target achievement with subperiod limitations, not regime-invariant or every-subperiod triple-target achievement.
