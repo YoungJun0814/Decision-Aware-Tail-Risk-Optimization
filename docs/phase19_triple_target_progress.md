@@ -609,3 +609,78 @@ Interpretation:
 - The growth floor modestly improves full-sample Sharpe/return and improves 2024-2025 return from roughly 7.70% to about 8.00% while preserving the 10 bps and 20 bps full-sample triple target.
 - It does not solve the standalone subperiod return target. The short-window limitation remains.
 - This is a useful structural finding: the post-2023 miss is not fixed by a small causal re-risking floor alone. A materially stronger post-2023 return solution would likely need a more explicit trend/recovery sleeve or different upstream signal, not just a mild budget floor.
+
+## Recovery growth-floor full audit
+
+The best growth-floor search candidate was then passed into the same structural
+audit harness used for the micro cash-gate candidate.
+
+RunPod command:
+
+```bash
+PYTHONUNBUFFERED=1 python scripts/run_phase19_structural_v2_search.py \
+  --upstream-dir results_runpod/phase17/step1_phase19_fresh_overnight_v1 \
+  --seed-result results_runpod/phase19_growth_floor_search_v1/best_overlay_v2_nonlev.json \
+  --out-dir results_runpod/phase19_growth_floor_audit_v1 \
+  --trade-cost-bps 10 \
+  --cost-stress-bps 20 \
+  --bootstrap-samples 1000 \
+  --save-top 24
+```
+
+Output:
+
+- `results_runpod/phase19_growth_floor_audit_v1/structural_search_summary.md`
+- `results_runpod/phase19_growth_floor_audit_v1/audit_summary.md`
+- `results_runpod/phase19_growth_floor_audit_v1/best_overlay_v2_nonlev.json`
+- `results_runpod/phase19_growth_floor_audit_v1/independent_verification/independent_verification_summary.md`
+
+Best audited candidate:
+
+- Label: `PHASE19_STRUCT_02_srb_off`.
+- Interpretation: growth-floor candidate with SRB disabled. `srb_flat_neutral` and `srb_off_calm_s1` were nearly tied.
+- 10 bps: Sharpe 1.142937, annual return 11.1560%, MDD -9.5718%, triple true.
+- 20 bps: Sharpe 1.081481, annual return 10.6268%, MDD -9.8854%, triple true.
+- 0 bps: Sharpe 1.183151, annual return 11.6131%, MDD -9.7806%, triple true.
+- 5 bps: Sharpe 1.150837, annual return 11.3182%, MDD -9.9401%, triple true.
+- PSR P(SR > 1): 66.61%.
+- Bootstrap triple success with 1000 six-month block samples: 29.6%.
+- Bootstrap Sharpe 95% CI: [0.632, 1.685].
+- Bootstrap annual return 95% CI: [6.20%, 16.49%].
+- Bootstrap MDD 95% CI: [-17.91%, -6.74%].
+
+Independent verification:
+
+- Trace: `results_runpod/phase19_growth_floor_audit_v1/traces/01_phase19_srb`.
+- Recomputed Sharpe: 1.142937.
+- Recomputed arithmetic annual return: 11.1560%.
+- Recomputed geometric CAGR: 11.2277%.
+- Recomputed annual vol: 9.7609%.
+- Recomputed MDD: -9.5718%.
+- Weight sum max absolute error: 0.000000.
+- Maximum gross exposure: 1.000000.
+- Average BIL weight: 4.1511%.
+- Monthly return trace consistency: max absolute difference 0.000000.
+
+Subperiod behavior:
+
+- Full sample, 2016-07-31 to 2025-12-31: Sharpe 1.143, return 11.16%, MDD -9.57%, triple true.
+- Pre-COVID expansion, 2016-07-31 to 2019-12-31: Sharpe 1.131, return 9.96%, MDD -9.57%, triple false by about 4 bps of annual return.
+- COVID recovery, 2020-01-31 to 2021-12-31: Sharpe 1.388, return 16.85%, MDD -6.74%, triple true.
+- Inflation tightening, 2022-01-31 to 2023-12-31: Sharpe 0.946, return 11.12%, MDD -9.35%, triple false by Sharpe.
+- Post-2023 extension, 2024-01-31 to 2025-12-31: Sharpe 1.201, return 7.58%, MDD -5.61%, triple false by return.
+- Calendar 2025: Sharpe 2.469, return 11.55%, MDD -1.44%, triple true.
+
+Ablation:
+
+- `no_policy` fails MDD at -11.14%, so the policy gate remains essential.
+- `no_stop` fails MDD at -12.96%, so the intramonth stop remains essential.
+- `no_s3` fails MDD at -10.69%, so conviction scaling remains important.
+- `no_growth_floor` remains triple with Sharpe 1.137, return 11.15%, MDD -9.57%; the growth floor adds only a small marginal improvement in the audited winner.
+- `no_srb` is identical to full because the selected candidate already disables SRB.
+
+Status:
+
+- This audit supersedes the earlier micro cash-gate candidate as the current best full-sample audited result.
+- The full-sample and 20 bps stress margins are better than the micro candidate.
+- The same thesis caveat remains: subperiod standalone triple-target achievement is not established, and bootstrap triple success is still only 29.6%.

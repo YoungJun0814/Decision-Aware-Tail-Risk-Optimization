@@ -13,6 +13,8 @@ This audit records issues found while preparing the overnight fresh end-to-end v
 - Micro cash-gate result: Sharpe 1.113, annual return 10.79%, MDD -9.64%, triple true at 10 bps.
 - Micro cash-gate 20 bps stress result: Sharpe 1.058, annual return 10.28%, MDD -9.76%, triple true.
 - Full audit output: `results_runpod/phase19_cashgate_micro_audit_v1`
+- Latest growth-floor full audit output: `results_runpod/phase19_growth_floor_audit_v1`
+- Latest audited candidate: `PHASE19_STRUCT_02_srb_off`, Sharpe 1.143, annual return 11.16%, MDD -9.57%, 20 bps stress triple true.
 
 ## Fixed Issues
 
@@ -72,7 +74,7 @@ This audit records issues found while preparing the overnight fresh end-to-end v
 - Bootstrap and PSR diagnostics reduce but do not eliminate selection-bias risk.
 - Fresh-v2 validation now shows that the triple target can survive a true end-to-end rerun after adding the policy cash gate, and the micro cash-gate variant also survives 20 bps transaction-cost stress.
 - The result is still a selected candidate, not a statistically secure final result.
-- Bootstrap triple success for the latest audited micro candidate is 27.9%, so the full-sample point estimate is materially better than the bootstrap robustness estimate.
+- Bootstrap triple success for the latest audited growth-floor candidate is 29.6%, so the full-sample point estimate is materially better than the bootstrap robustness estimate.
 - Inflation-tightening and post-2023 subperiods do not independently pass the full triple target, even though their MDD remains controlled.
 - QuantStats/vectorbt can be useful for independent reporting checks, but the custom simulator remains necessary because of PIT regime timing and realized intramonth execution semantics.
 
@@ -86,9 +88,9 @@ This audit records issues found while preparing the overnight fresh end-to-end v
 - The latest `no_stop` ablation fails MDD at -12.12%, so the cash gate should be framed as complementary to the intramonth stop layer, not as a replacement for it.
 - Thesis wording should avoid saying the cash gate is independently validated. It is a selected structural candidate and still needs cost-stress, subperiod, bootstrap, PSR, and ideally a preregistered holdout or nested-selection discussion.
 
-## Latest Audited Candidate
+## Previous Audited Candidate
 
-Best current candidate:
+Previous micro cash-gate candidate:
 
 - Label: `micro_lf0.018_sf0.08_r0.60_cf0.32_crisis_only_db005f095`
 - Full sample: 2016-07-31 to 2025-12-31, 114 monthly observations.
@@ -102,6 +104,25 @@ Thesis-safe claim:
 - A causally timed, non-leveraged, fresh-regenerated structural candidate can meet the stated full-sample triple target under 10 bps and 20 bps cost assumptions.
 - The result should be presented with explicit selection-bias caveats, bootstrap uncertainty, and subperiod limitations.
 
+## Latest Audited Candidate
+
+Best current candidate:
+
+- Label: `PHASE19_STRUCT_02_srb_off`.
+- Source audit: `results_runpod/phase19_growth_floor_audit_v1`.
+- Full sample: 2016-07-31 to 2025-12-31, 114 monthly observations.
+- 10 bps: Sharpe 1.142937, annual return 11.1560%, MDD -9.5718%, triple true.
+- 20 bps stress: Sharpe 1.081481, annual return 10.6268%, MDD -9.8854%, triple true.
+- PSR P(SR > 1): 66.61%.
+- Bootstrap triple success with 1000 six-month block samples: 29.6%.
+- Independent CSV verification matches audit metadata for Sharpe, annual return, annual volatility, and MDD.
+- Interpretation: this supersedes the previous micro cash-gate candidate on full-sample Sharpe, return, MDD, 20 bps stress margin, PSR, and bootstrap triple-success mean.
+
+Updated thesis-safe claim:
+
+- A causally timed, non-leveraged, fresh-regenerated structural candidate can meet the stated full-sample triple target under both 10 bps and 20 bps cost assumptions.
+- The latest candidate has improved full-sample margins, but still should be presented with explicit selection-bias caveats, bootstrap uncertainty, and subperiod limitations.
+
 ## Independent Verification Status
 
 - Added `scripts/verify_phase19_candidate_independent.py` to recompute metrics directly from saved trace CSVs without importing the overlay/search implementation.
@@ -110,6 +131,9 @@ Thesis-safe claim:
 - Recomputed 10 bps metrics: Sharpe 1.113302, arithmetic annual return 10.7936%, geometric CAGR 10.8356%, annual vol 9.6951%, MDD -9.6370%.
 - Trace checks pass: weight sums have zero max error at displayed precision, minimum weight is 0, maximum gross exposure is 1, monthly return diagnostics match the returns trace, and average BIL weight is 4.1450%.
 - This is an implementation-confidence check only. It verifies saved-trace consistency, not unbiased model selection.
+- Latest growth-floor audit verification output: `results_runpod/phase19_growth_floor_audit_v1/independent_verification`.
+- Latest independent recomputation: Sharpe 1.142937, arithmetic annual return 11.1560%, geometric CAGR 11.2277%, annual vol 9.7609%, MDD -9.5718%.
+- Latest trace checks pass: weight sums have zero max error at displayed precision, minimum weight is 0, maximum gross exposure is 1, monthly return diagnostics match the returns trace, and average BIL weight is 4.1511%.
 
 ## Temporal Selection Audit Status
 
@@ -132,3 +156,13 @@ Thesis-safe claim:
 - Best growth-floor 20 bps stress metrics: Sharpe 1.065, return 10.30%, MDD -9.76%, triple true.
 - Best growth-floor 2024-2025 metrics: Sharpe 1.181, return 8.00%, MDD -6.16%, triple false.
 - Interpretation: mild causal re-risking improves full-sample metrics and slightly improves post-2023 return, but it does not remove the standalone subperiod return limitation.
+
+## Recovery Growth-Floor Full Audit Status
+
+- Full audit output: `results_runpod/phase19_growth_floor_audit_v1`.
+- Best audited candidate: `PHASE19_STRUCT_02_srb_off`.
+- 10 bps: Sharpe 1.142937, return 11.1560%, MDD -9.5718%, triple true.
+- 20 bps: Sharpe 1.081481, return 10.6268%, MDD -9.8854%, triple true.
+- Bootstrap triple success: 29.6%.
+- Subperiod limitations remain: pre-COVID misses return by about 4 bps, inflation-tightening misses Sharpe, and post-2023 misses return despite strong MDD control.
+- Ablation confirms that policy gate, intramonth stop, and S3 conviction scaling are still essential; removing the growth floor only slightly lowers Sharpe/return.
