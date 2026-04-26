@@ -78,6 +78,8 @@ Factor cumulative 결과:
 | --- | --- |
 | `results/phase19_methodology_benchmarks/methodology_target_region.png` | 전통 방법론 target-region 그래프 |
 | `results/phase19_methodology_benchmarks/methodology_target_region.pdf` | 논문/슬라이드용 PDF |
+| `results/phase19_methodology_benchmarks/methodology_target_region_traditional_only.png` | FF fitted 모델을 제외한 전통 방법론 전용 그래프, 이미지 캐시 회피용 명시 파일명 |
+| `results/phase19_methodology_benchmarks/methodology_target_region_traditional_only.pdf` | FF fitted 모델을 제외한 전통 방법론 전용 PDF |
 | `results/phase19_methodology_benchmarks/methodology_benchmark_metrics.csv` | 전통 방법론 지표 |
 | `results/phase19_methodology_benchmarks/methodology_benchmark_returns.csv` | 전통 방법론 월간 수익률 |
 | `results/phase19_methodology_benchmarks/fama_french_alpha.png` | factor-adjusted alpha 그래프 |

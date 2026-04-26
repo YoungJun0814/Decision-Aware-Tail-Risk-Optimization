@@ -48,6 +48,7 @@ from plot_phase19_traditional_benchmarks import (  # noqa: E402
 
 OUT_DIR = ROOT / "results" / "phase19_methodology_benchmarks"
 FACTOR_CACHE_DIR = ROOT / "data" / "cache" / "fama_french"
+METHODOLOGY_FIGURE_STEMS = ["methodology_target_region", "methodology_target_region_traditional_only"]
 FF5_URL = "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/F-F_Research_Data_5_Factors_2x3_CSV.zip"
 MOM_URL = "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/F-F_Momentum_Factor_CSV.zip"
 
@@ -536,8 +537,9 @@ def main() -> None:
     methodology_returns.to_csv(OUT_DIR / "methodology_benchmark_returns.csv", index_label="Date")
     methodology_metrics.to_csv(OUT_DIR / "methodology_benchmark_metrics.csv", index_label="strategy")
     descriptions.to_csv(OUT_DIR / "methodology_benchmark_descriptions.csv", index_label="strategy")
-    plot_methodology_target_region(methodology_returns, methodology_metrics, OUT_DIR / "methodology_target_region.png")
-    plot_methodology_target_region(methodology_returns, methodology_metrics, OUT_DIR / "methodology_target_region.pdf")
+    for stem in METHODOLOGY_FIGURE_STEMS:
+        plot_methodology_target_region(methodology_returns, methodology_metrics, OUT_DIR / f"{stem}.png")
+        plot_methodology_target_region(methodology_returns, methodology_metrics, OUT_DIR / f"{stem}.pdf")
 
     phase19_returns = methodology_returns["Phase 19 current"]
     factor_summary, factor_coefficients, factor_aligned = run_factor_regressions(phase19_returns)
