@@ -120,3 +120,15 @@ Thesis-safe claim:
 - No candidate passes the standalone 2024-2025 or 2022-2023 inflation subperiod triple target at either cost level.
 - The misses are mainly return-target misses, not uncontrolled drawdown failures. Example 10 bps pre-2024 selected candidate: 2024-2025 Sharpe 1.136, return 7.98%, MDD -6.66%.
 - Thesis-safe implication: claim full-sample triple-target achievement with subperiod limitations, not regime-invariant or every-subperiod triple-target achievement.
+
+## Recovery Growth-Floor Experiment Status
+
+- Added an optional `growth_floor` mechanism to `simulate_overlay_v2_strategy`; configs without `growth_floor` are backward-compatible.
+- The floor is causal: it uses trailing R6/R7 returns, decision-time PIT regime probabilities, previous drawdown, previous realized volatility, similarity, and current policy state.
+- Default experiment setting requires policy state `benign`, so the floor does not override the cash gate during caution/defense months.
+- RunPod output: `results_runpod/phase19_growth_floor_search_v1`.
+- Best growth-floor candidate: `gf_m0.24_sf0.015_sc0.060_tc0.45_both`.
+- Best growth-floor full-sample 10 bps metrics: Sharpe 1.121, return 10.82%, MDD -9.64%, triple true.
+- Best growth-floor 20 bps stress metrics: Sharpe 1.065, return 10.30%, MDD -9.76%, triple true.
+- Best growth-floor 2024-2025 metrics: Sharpe 1.181, return 8.00%, MDD -6.16%, triple false.
+- Interpretation: mild causal re-risking improves full-sample metrics and slightly improves post-2023 return, but it does not remove the standalone subperiod return limitation.

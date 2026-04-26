@@ -2363,6 +2363,83 @@ def policy_state_from_cfg(
     }
 
 
+def recovery_growth_floor_from_cfg(
+    ctx,
+    date: pd.Timestamp,
+    regime_row: pd.Series,
+    similarity: float,
+    drawdown_prev: float,
+    realized_prev: Optional[float],
+    target_vol: float,
+    policy_info: Dict[str, Any],
+    growth_floor_cfg: Optional[Dict[str, Any]],
+) -> Dict[str, float]:
+    default = {
+        "activation": 0.0,
+        "floor": 0.0,
+        "binding": 0.0,
+        "signal": 0.0,
+        "stress_penalty": 0.0,
+        "drawdown_penalty": 0.0,
+        "vol_penalty": 0.0,
+        "r6_abs_trailing": 0.0,
+        "r7_abs_trailing": 0.0,
+    }
+    if growth_floor_cfg is None:
+        return default
+    if bool(growth_floor_cfg.get("require_policy_benign", True)) and policy_info.get("state") != "benign":
+        return default
+
+    lookback = max(int(growth_floor_cfg.get("lookback", 3)), 1)
+    signal_floor = float(growth_floor_cfg.get("signal_floor", 0.015))
+    signal_cap = max(float(growth_floor_cfg.get("signal_cap", 0.070)), signal_floor + 1e-6)
+    stress_floor = float(growth_floor_cfg.get("stress_floor", 0.05))
+    stress_cap = max(float(growth_floor_cfg.get("stress_cap", 0.40)), stress_floor + 1e-6)
+    drawdown_floor = float(growth_floor_cfg.get("drawdown_floor", 0.015))
+    drawdown_cap = max(float(growth_floor_cfg.get("drawdown_cap", 0.080)), drawdown_floor + 1e-6)
+    vol_trigger = float(growth_floor_cfg.get("vol_trigger", 0.85))
+    vol_cap = max(float(growth_floor_cfg.get("vol_cap", 1.30)), vol_trigger + 1e-6)
+    min_floor = float(np.clip(growth_floor_cfg.get("min_floor", 0.0), 0.0, 1.0))
+    max_floor = float(np.clip(growth_floor_cfg.get("max_floor", 0.20), min_floor, 1.0))
+    min_activation = float(np.clip(growth_floor_cfg.get("min_activation", 0.05), 0.0, 1.0))
+
+    r6_abs_trailing = trailing_total_return(ctx.r6, date, lookback)
+    r7_abs_trailing = trailing_total_return(ctx.r7, date, lookback)
+    if bool(growth_floor_cfg.get("require_both_positive", True)) and min(r6_abs_trailing, r7_abs_trailing) <= 0.0:
+        return {**default, "r6_abs_trailing": float(r6_abs_trailing), "r7_abs_trailing": float(r7_abs_trailing)}
+
+    positive_mean = 0.5 * (max(r6_abs_trailing, 0.0) + max(r7_abs_trailing, 0.0))
+    signal = positive_mean + 0.02 * float(regime_row.get("Prob_Bull", 0.0)) + 0.01 * float(np.clip(similarity, 0.0, 1.0))
+    opportunity = float(np.clip((signal - signal_floor) / max(signal_cap - signal_floor, 1e-8), 0.0, 1.0))
+
+    stress_level = regime_stress_level(regime_row)
+    stress_penalty = float(np.clip((stress_level - stress_floor) / max(stress_cap - stress_floor, 1e-8), 0.0, 1.0))
+    drawdown_penalty = float(np.clip((max(-drawdown_prev, 0.0) - drawdown_floor) / max(drawdown_cap - drawdown_floor, 1e-8), 0.0, 1.0))
+    if realized_prev is not None and np.isfinite(target_vol) and target_vol > 1e-8:
+        vol_ratio = float(realized_prev) / float(target_vol)
+        vol_penalty = float(np.clip((vol_ratio - vol_trigger) / max(vol_cap - vol_trigger, 1e-8), 0.0, 1.0))
+    else:
+        vol_penalty = 0.0
+
+    activation = opportunity * (1.0 - stress_penalty) * (1.0 - drawdown_penalty) * (1.0 - vol_penalty)
+    activation = float(np.clip(activation, 0.0, 1.0))
+    if activation < min_activation:
+        floor = 0.0
+    else:
+        floor = max(min_floor, max_floor * activation)
+    return {
+        "activation": float(activation),
+        "floor": float(np.clip(floor, 0.0, 1.0)),
+        "binding": 0.0,
+        "signal": float(signal),
+        "stress_penalty": float(stress_penalty),
+        "drawdown_penalty": float(drawdown_penalty),
+        "vol_penalty": float(vol_penalty),
+        "r6_abs_trailing": float(r6_abs_trailing),
+        "r7_abs_trailing": float(r7_abs_trailing),
+    }
+
+
 def enforce_cash_floor(weights: pd.Series, bil_col: str, cash_floor: float) -> pd.Series:
     cash_floor = float(np.clip(cash_floor, 0.0, 1.0))
     if cash_floor <= 0.0:
@@ -2610,6 +2687,7 @@ def simulate_overlay_v2_strategy(
     allocator_cfg: Optional[Dict[str, Any]] = None,
     hier_cfg: Optional[Dict[str, Any]] = None,
     policy_cfg: Optional[Dict[str, Any]] = None,
+    growth_floor_cfg: Optional[Dict[str, Any]] = None,
     rebalance_cfg: Optional[Dict[str, Any]] = None,
     trade_cost_bps: float = 0.0,
     month_index: Optional[Sequence[pd.Timestamp]] = None,
@@ -2761,6 +2839,21 @@ def simulate_overlay_v2_strategy(
         pre_hier_growth_target = min(pre_allocator_growth_target, float(allocator_info["budget_cap"]))
         pre_policy_growth_target = min(pre_hier_growth_target, float(hier_info["risk_cap"]))
         raw_growth_target = min(pre_policy_growth_target, float(policy_info["risk_cap"]))
+        pre_growth_floor_target = raw_growth_target
+        growth_floor_info = recovery_growth_floor_from_cfg(
+            ctx=ctx,
+            date=date,
+            regime_row=regime_row,
+            similarity=similarity,
+            drawdown_prev=drawdown_prev,
+            realized_prev=realized_prev,
+            target_vol=float(target_vol),
+            policy_info=policy_info,
+            growth_floor_cfg=growth_floor_cfg,
+        )
+        if growth_floor_info["floor"] > raw_growth_target + 1e-12:
+            raw_growth_target = min(float(growth_floor_info["floor"]), 1.0, float(policy_info["risk_cap"]))
+            growth_floor_info["binding"] = 1.0
         adjusted_weights, sleeve_info = allocate_overlay_v2_weights(
             ctx=ctx,
             base_weights=expert_base_weights,
@@ -2886,6 +2979,14 @@ def simulate_overlay_v2_strategy(
                 "policy_cash_floor": float(policy_info["cash_floor"]),
                 "policy_binding": bool(raw_growth_target < pre_policy_growth_target - 1e-12),
                 "pre_policy_growth_target": float(pre_policy_growth_target),
+                "growth_floor_activation": float(growth_floor_info["activation"]),
+                "growth_floor_value": float(growth_floor_info["floor"]),
+                "growth_floor_binding": bool(growth_floor_info["binding"] > 0.0),
+                "growth_floor_signal": float(growth_floor_info["signal"]),
+                "growth_floor_stress_penalty": float(growth_floor_info["stress_penalty"]),
+                "growth_floor_drawdown_penalty": float(growth_floor_info["drawdown_penalty"]),
+                "growth_floor_vol_penalty": float(growth_floor_info["vol_penalty"]),
+                "pre_growth_floor_target": float(pre_growth_floor_target),
                 "policy_rebalance_deadband": float(policy_info["rebalance_deadband"]) if policy_info["rebalance_deadband"] is not None else np.nan,
                 "policy_rebalance_fraction": float(policy_info["rebalance_fraction"]) if policy_info["rebalance_fraction"] is not None else np.nan,
                 "policy_soft_threshold_scale": float(policy_info["soft_threshold_scale"]),
@@ -3272,6 +3373,10 @@ def neutralize_policy_cfg(cfg: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return None
 
 
+def neutralize_growth_floor_cfg(cfg: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    return None
+
+
 def build_component_ablation(ctx, best_record: Dict[str, Any], trade_cost_bps: float) -> pd.DataFrame:
     config = resolve_overlay_config(best_record)
     if not config:
@@ -3292,6 +3397,7 @@ def build_component_ablation(ctx, best_record: Dict[str, Any], trade_cost_bps: f
         "allocator_cfg": config.get("allocator"),
         "hier_cfg": config.get("hier"),
         "policy_cfg": config.get("policy"),
+        "growth_floor_cfg": config.get("growth_floor"),
         "rebalance_cfg": config.get("rebalance"),
     }
 
@@ -3318,6 +3424,8 @@ def build_component_ablation(ctx, best_record: Dict[str, Any], trade_cost_bps: f
         ablation_specs.append(("no_hier", {**base_kwargs, "hier_cfg": neutralize_hier_cfg(config["hier"])}))
     if config.get("policy") is not None:
         ablation_specs.append(("no_policy", {**base_kwargs, "policy_cfg": neutralize_policy_cfg(config["policy"])}))
+    if config.get("growth_floor") is not None:
+        ablation_specs.append(("no_growth_floor", {**base_kwargs, "growth_floor_cfg": neutralize_growth_floor_cfg(config["growth_floor"])}))
     if config.get("rebalance") is not None:
         ablation_specs.append(("no_rebalance", {**base_kwargs, "rebalance_cfg": neutralize_rebalance_cfg(config["rebalance"])}))
 
@@ -3385,6 +3493,7 @@ def build_trade_cost_sensitivity(
             allocator_cfg=config.get("allocator"),
             hier_cfg=config.get("hier"),
             policy_cfg=config.get("policy"),
+            growth_floor_cfg=config.get("growth_floor"),
             rebalance_cfg=config.get("rebalance"),
             trade_cost_bps=float(cost_bps),
         )
@@ -3439,6 +3548,9 @@ def build_layer_activity_summary(best_record: Dict[str, Any]) -> pd.DataFrame:
         {"metric": "avg_policy_activation", "value": float(diagnostics["policy_activation"].mean()) if "policy_activation" in diagnostics else np.nan},
         {"metric": "avg_policy_risk_cap", "value": float(diagnostics["policy_risk_cap"].dropna().mean()) if "policy_risk_cap" in diagnostics else np.nan},
         {"metric": "avg_policy_cash_floor", "value": float(diagnostics["policy_cash_floor"].mean()) if "policy_cash_floor" in diagnostics else np.nan},
+        {"metric": "growth_floor_active_rate", "value": float((diagnostics["growth_floor_activation"] > 0.0).mean()) if "growth_floor_activation" in diagnostics else np.nan},
+        {"metric": "growth_floor_binding_rate", "value": float(diagnostics["growth_floor_binding"].mean()) if "growth_floor_binding" in diagnostics else np.nan},
+        {"metric": "avg_growth_floor_value", "value": float(diagnostics["growth_floor_value"].mean()) if "growth_floor_value" in diagnostics else np.nan},
         {"metric": "mix_hysteresis_rate", "value": float(diagnostics["mix_hysteresis_kept"].mean()) if "mix_hysteresis_kept" in diagnostics else np.nan},
         {"metric": "rebalance_guard_active_rate", "value": float(diagnostics["rebalance_guard_active"].mean()) if "rebalance_guard_active" in diagnostics else np.nan},
         {"metric": "rebalance_cap_active_rate", "value": float(diagnostics["rebalance_cap_active"].mean()) if "rebalance_cap_active" in diagnostics else np.nan},

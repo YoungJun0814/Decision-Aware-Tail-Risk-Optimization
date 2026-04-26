@@ -555,3 +555,57 @@ Interpretation:
 - The latest Phase 19 family is robust in the full 2016-2025 sample and in the earlier OOS selection segment.
 - The model controls drawdown in 2024-2025 and 2022-2023, but these shorter windows do not independently meet the annual return target.
 - Thesis wording should therefore avoid subperiod-invariant claims. The safer claim is full-sample triple-target achievement with explicit subperiod limitations.
+
+## Recovery growth-floor structural experiment
+
+Temporal diagnostics showed that the 2024-2025 miss is not a drawdown problem.
+The policy state is benign throughout 2024-2025, but realized growth budget is
+near zero and the portfolio remains mostly in GLD/IEF/TIP/TLT/XLP/XLV. A causal
+`growth_floor` mechanism was added to the benchmark simulator to test whether a
+small recovery-participation floor can improve post-2023 return without
+breaking full-sample drawdown control.
+
+Mechanism:
+
+- The floor is inactive unless configured, so previous configs are backward-compatible.
+- It uses only trailing R6/R7 returns, decision-time PIT regime probabilities, previous drawdown, previous realized volatility, similarity, and the current policy state.
+- It defaults to `require_policy_benign=True`, so it does not fight the cash gate in caution/defense states.
+- If active, it raises the monthly growth-sleeve budget before intramonth stop simulation; transaction costs, stop-loss execution, and realized average weights still apply.
+
+RunPod command:
+
+```bash
+PYTHONUNBUFFERED=1 python scripts/run_phase19_growth_floor_search.py \
+  --upstream-dir results_runpod/phase17/step1_phase19_fresh_overnight_v1 \
+  --seed-result results_runpod/phase19_cashgate_micro_fresh_overlay_seed_v1/best_overlay_v2_nonlev.json \
+  --out-dir results_runpod/phase19_growth_floor_search_v1 \
+  --trade-cost-bps 10 \
+  --cost-stress-bps 20 \
+  --save-top 16
+```
+
+Output:
+
+- `results_runpod/phase19_growth_floor_search_v1/growth_floor_summary.md`
+- `results_runpod/phase19_growth_floor_search_v1/leaderboard.csv`
+- `results_runpod/phase19_growth_floor_search_v1/best_overlay_v2_nonlev.json`
+
+Search result:
+
+- Candidates: 121.
+- Full 10 bps triples: 121 of 121.
+- Full 20 bps triples: 121 of 121.
+- 2024-2025 standalone triples: 0 of 121.
+- Best label: `gf_m0.24_sf0.015_sc0.060_tc0.45_both`.
+- 10 bps: Sharpe 1.121, annual return 10.82%, MDD -9.64%, triple true.
+- 20 bps: Sharpe 1.065, annual return 10.30%, MDD -9.76%, triple true.
+- 2024-2025: Sharpe 1.181, annual return 8.00%, MDD -6.16%, triple false.
+- 2022-2023: Sharpe 0.780, annual return 9.01%, MDD -9.64%, triple false.
+- Growth-floor binding rate: 20.18%.
+- Average growth-floor value: 2.72%.
+
+Interpretation:
+
+- The growth floor modestly improves full-sample Sharpe/return and improves 2024-2025 return from roughly 7.70% to about 8.00% while preserving the 10 bps and 20 bps full-sample triple target.
+- It does not solve the standalone subperiod return target. The short-window limitation remains.
+- This is a useful structural finding: the post-2023 miss is not fixed by a small causal re-risking floor alone. A materially stronger post-2023 return solution would likely need a more explicit trend/recovery sleeve or different upstream signal, not just a mild budget floor.

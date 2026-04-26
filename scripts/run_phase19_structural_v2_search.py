@@ -354,6 +354,7 @@ def simulate_config(mod, ctx, label: str, config: Dict[str, Any], trade_cost_bps
         allocator_cfg=config.get("allocator"),
         hier_cfg=config.get("hier"),
         policy_cfg=config.get("policy"),
+        growth_floor_cfg=config.get("growth_floor"),
         rebalance_cfg=config.get("rebalance"),
         trade_cost_bps=trade_cost_bps,
     )
