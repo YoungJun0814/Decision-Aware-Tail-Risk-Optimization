@@ -101,3 +101,12 @@ Thesis-safe claim:
 
 - A causally timed, non-leveraged, fresh-regenerated structural candidate can meet the stated full-sample triple target under 10 bps and 20 bps cost assumptions.
 - The result should be presented with explicit selection-bias caveats, bootstrap uncertainty, and subperiod limitations.
+
+## Independent Verification Status
+
+- Added `scripts/verify_phase19_candidate_independent.py` to recompute metrics directly from saved trace CSVs without importing the overlay/search implementation.
+- RunPod output: `results_runpod/phase19_cashgate_micro_audit_v1/independent_verification`.
+- Independent recomputation matches audit metadata for Sharpe, annual return, annual volatility, and MDD within `1e-10`.
+- Recomputed 10 bps metrics: Sharpe 1.113302, arithmetic annual return 10.7936%, geometric CAGR 10.8356%, annual vol 9.6951%, MDD -9.6370%.
+- Trace checks pass: weight sums have zero max error at displayed precision, minimum weight is 0, maximum gross exposure is 1, monthly return diagnostics match the returns trace, and average BIL weight is 4.1450%.
+- This is an implementation-confidence check only. It verifies saved-trace consistency, not unbiased model selection.

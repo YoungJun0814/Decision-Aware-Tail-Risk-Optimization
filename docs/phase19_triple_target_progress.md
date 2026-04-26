@@ -458,3 +458,55 @@ Interpretation:
 - The policy cash gate and intramonth stop layer are essential for drawdown control. Removing either breaks the MDD target.
 - The candidate is promising but not thesis-final by itself. Bootstrap triple success remains low and two shorter subperiods miss the full triple target, so final paper wording should present it as a selected structural candidate with robustness diagnostics rather than as an unbiased out-of-sample guarantee.
 - Next best use of overnight time is independent metric verification, optional bfill/look-ahead hardening in inactive feature paths, and a preregistered/nested-style selection narrative to reduce thesis methodology risk.
+
+## Independent CSV-level verification
+
+An implementation-independent verifier was added at
+`scripts/verify_phase19_candidate_independent.py`. It does not import the
+overlay/search modules; it reads saved trace CSVs and recomputes metrics,
+weights checks, diagnostics consistency, and audit cost sensitivity.
+
+RunPod command:
+
+```bash
+python scripts/verify_phase19_candidate_independent.py \
+  --trace-dir results_runpod/phase19_cashgate_micro_audit_v1/traces/01_phase19_seed \
+  --audit-dir results_runpod/phase19_cashgate_micro_audit_v1 \
+  --out-dir results_runpod/phase19_cashgate_micro_audit_v1/independent_verification
+```
+
+Output:
+
+- `results_runpod/phase19_cashgate_micro_audit_v1/independent_verification/independent_verification_summary.md`
+- `results_runpod/phase19_cashgate_micro_audit_v1/independent_verification/independent_verification_metrics.json`
+
+Independent recomputation:
+
+- Sample: 2016-07-31 to 2025-12-31, 114 months.
+- Sharpe: 1.113302.
+- Arithmetic annual return: 10.7936%.
+- Geometric CAGR: 10.8356%.
+- Annual vol: 9.6951%.
+- MDD: -9.6370%.
+- Sortino: 1.935345.
+- Positive month rate: 60.5263%.
+- Worst month: -7.2746%.
+- Best month: 8.4234%.
+- Longest drawdown spell: 15 months.
+- Triple pass: true.
+
+Trace consistency checks:
+
+- Metadata comparison versus the audit `meta.json`: all pass.
+- Weight sum maximum absolute error: 0.000000.
+- Minimum weight: 0.000000.
+- Maximum gross exposure: 1.000000.
+- Average BIL weight: 4.1450%.
+- Monthly return maximum absolute difference between diagnostics and returns trace: 0.000000.
+- Average monthly turnover cost: 0.0498%.
+
+Interpretation:
+
+- The saved trace is internally consistent and independently reproduces the full-sample 10 bps triple result.
+- The 20 bps triple result is read from the audit cost-sensitivity file because the 20 bps simulator can change execution/cost-floor behavior. It should not be approximated by subtracting the 10 bps cost trace twice.
+- This verification strengthens implementation confidence but does not remove selection bias or bootstrap uncertainty.
