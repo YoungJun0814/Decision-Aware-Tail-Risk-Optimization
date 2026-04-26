@@ -684,3 +684,210 @@ Status:
 - This audit supersedes the earlier micro cash-gate candidate as the current best full-sample audited result.
 - The full-sample and 20 bps stress margins are better than the micro candidate.
 - The same thesis caveat remains: subperiod standalone triple-target achievement is not established, and bootstrap triple success is still only 29.6%.
+
+## Canonical daily-cache rerun
+
+After the growth-floor audit, a reproducibility issue was found in the
+intramonth execution layer: the simulator stores `daily_returns.csv` under each
+experiment `out_dir`. Because intramonth stop-loss execution depends on those
+daily returns, replaying the same monthly overlay config in a different output
+directory can change the realized stop path if the daily cache was generated at
+a different time or from a different yfinance data snapshot.
+
+Observed issue:
+
+- Same config hash for previous audited best `PHASE19_STRUCT_02_srb_off`: `a9c471ac48f1a19ebf425b4a93e5df1c`.
+- Previous audit daily cache: `results_runpod/phase19_growth_floor_audit_v1/cache/daily_returns.csv`.
+- Canonical daily cache: `results_runpod/phase19_canonical_daily_cache_v1/daily_returns.csv`.
+- Canonical cache SHA256: `d7130b142c4899375f04ed282cbe5def08542775105df0c53f697159b6c07594`.
+- Numeric difference between the previous audit cache and canonical cache: max absolute daily-return difference 0.044537, concentrated in TIP around March 2020.
+- Same config under canonical data no longer had the same 20 bps MDD margin; the prior `srb_off` winner is therefore not used as the thesis-final current best.
+
+Pipeline fix:
+
+- Added `PHASE_DAILY_RETURNS_PATH` support in `scripts/run_phase18_paper_safe_ablation.py`.
+- Added `--daily-returns-path` to the Phase 18/19 benchmark, structural search, cash-gate search, growth-floor search, and temporal audit entry points.
+- If a canonical daily-return path is provided, it overrides any stale `out_dir/cache/daily_returns.csv` and is copied into the run output for traceability.
+- The temporal audit loader now prefers `resolved_config_json`, falls back to `config_json`, and skips reference rows without a replayable overlay config.
+
+Canonical rerun command:
+
+```bash
+PYTHONUNBUFFERED=1 python scripts/run_phase19_structural_v2_search.py \
+  --upstream-dir results_runpod/phase17/step1_phase19_fresh_overnight_v1 \
+  --seed-result results_runpod/phase19_growth_floor_search_v1/best_overlay_v2_nonlev.json \
+  --out-dir results_runpod/phase19_growth_floor_audit_canonical_v1 \
+  --daily-returns-path results_runpod/phase19_canonical_daily_cache_v1/daily_returns.csv \
+  --trade-cost-bps 10 \
+  --cost-stress-bps 20 \
+  --bootstrap-samples 1000 \
+  --save-top 24
+```
+
+Canonical best candidate:
+
+- Label: `PHASE19_STRUCT_05_srb_soft_110_065`.
+- Family: `phase19_srb`.
+- Config hash: `ffbc6bcad7cbafcb99a2f9a5eaa2ce1b`.
+- Interpretation: standard growth-floor seed with softened SRB: `bull_mult=1.10`, `crisis_mult=0.65`, `correction_alpha=0.30`.
+- 10 bps: Sharpe 1.127266, annual return 10.8981%, MDD -9.6120%, triple true.
+- 20 bps: Sharpe 1.068747, annual return 10.3653%, MDD -9.8175%, triple true.
+- 0 bps: Sharpe 1.182095, annual return 11.4312%, MDD -9.7155%, triple true.
+- 5 bps: Sharpe 1.150299, annual return 11.1437%, MDD -9.9291%, triple true.
+- PSR P(SR > 1): 64.92%.
+- Bootstrap triple success with 1000 six-month block samples: 28.6%.
+- Bootstrap Sharpe 95% CI: [0.603, 1.664].
+- Bootstrap annual return 95% CI: [5.77%, 15.96%].
+- Bootstrap MDD 95% CI: [-18.20%, -6.50%].
+
+Independent verification:
+
+- Trace: `results_runpod/phase19_growth_floor_audit_canonical_v1/traces/01_phase19_srb`.
+- Output: `results_runpod/phase19_growth_floor_audit_canonical_v1/independent_verification`.
+- Recomputed Sharpe: 1.127266.
+- Recomputed arithmetic annual return: 10.8981%.
+- Recomputed geometric CAGR: 10.9534%.
+- Recomputed annual vol: 9.6677%.
+- Recomputed MDD: -9.6120%.
+- Sortino: 1.9358.
+- Positive month rate: 59.65%.
+- Longest drawdown: 15 months.
+- Triple pass: true.
+
+Canonical subperiod behavior:
+
+- Full sample, 2016-07-31 to 2025-12-31: Sharpe 1.127, return 10.90%, MDD -9.61%, triple true.
+- Pre-COVID expansion, 2016-07-31 to 2019-12-31: Sharpe 1.183, return 10.53%, MDD -9.50%, triple true.
+- COVID recovery, 2020-01-31 to 2021-12-31: Sharpe 1.414, return 16.42%, MDD -5.99%, triple true.
+- Inflation tightening, 2022-01-31 to 2023-12-31: Sharpe 0.772, return 8.92%, MDD -9.61%, triple false.
+- Post-2023 extension, 2024-01-31 to 2025-12-31: Sharpe 1.181, return 8.00%, MDD -6.16%, triple false.
+- Calendar 2025: Sharpe 2.576, return 12.43%, MDD -1.41%, triple true.
+
+Canonical temporal-selection audit:
+
+- Output: `results_runpod/phase19_temporal_selection_canonical_v2`.
+- Replayable candidates: 31.
+- Full 10 bps triples: 13 of 31.
+- Full 20 bps triples: 4 of 31.
+- Pre-2024 10 bps triples: 13 of 31.
+- Pre-2024 20 bps triples: 4 of 31.
+- 2024-2025 standalone triples: 0 at both 10 bps and 20 bps.
+- 2022-2023 inflation standalone triples: 0 at both 10 bps and 20 bps.
+- Best pre-2024 selected at 10 bps: `PHASE19_STRUCT_27_stop_cash_guard`, holdout 2024-2025 Sharpe 1.166, return 7.97%, MDD -6.30%, triple false.
+- Best pre-2024 selected at 20 bps: `PHASE19_STRUCT_01_phase19_seed_config`, holdout 2024-2025 Sharpe 1.100, return 7.47%, MDD -6.31%, triple false.
+
+Current thesis-safe status:
+
+- Current best before aggressive-floor audit should be treated as `PHASE19_STRUCT_05_srb_soft_110_065` from `phase19_growth_floor_audit_canonical_v1`, not the older `phase19_growth_floor_audit_v1` winner.
+- The full-sample triple target is met under canonical daily data at both 10 bps and 20 bps.
+- The result remains a selected same-OOS structural candidate, not an unbiased final estimate.
+- Subperiod-invariant triple-target performance is not established; the standalone misses are return/Sharpe limitations rather than uncontrolled MDD failures.
+
+## Aggressive canonical growth-floor audit
+
+To test whether the post-2023 return limitation could be improved without
+breaking canonical full-sample robustness, the canonical best was used as the
+seed for the `aggressive` growth-floor preset.
+
+Aggressive search command:
+
+```bash
+PYTHONUNBUFFERED=1 python scripts/run_phase19_growth_floor_search.py \
+  --preset aggressive \
+  --upstream-dir results_runpod/phase17/step1_phase19_fresh_overnight_v1 \
+  --seed-result results_runpod/phase19_growth_floor_audit_canonical_v1/best_overlay_v2_nonlev.json \
+  --out-dir results_runpod/phase19_growth_floor_aggressive_canonical_v1 \
+  --daily-returns-path results_runpod/phase19_canonical_daily_cache_v1/daily_returns.csv \
+  --trade-cost-bps 10 \
+  --cost-stress-bps 20 \
+  --save-top 16
+```
+
+Aggressive search result:
+
+- Candidates: 193.
+- Full 10 bps triples: 193 of 193.
+- Full 20 bps triples: 174 of 193.
+- 2024-2025 standalone triples: 0 of 193.
+- Best label: `gf_aggressive_m0.52_min0.05_sf0.020_sc0.035_tc0.65_either`.
+- 10 bps: Sharpe 1.131, annual return 10.84%, MDD -9.61%, triple true.
+- 20 bps: Sharpe 1.071, annual return 10.30%, MDD -9.68%, triple true.
+- 2024-2025: Sharpe 1.367, annual return 8.40%, MDD -4.30%, triple false.
+- 2022-2023: Sharpe 0.793, annual return 9.12%, MDD -9.61%, triple false.
+- Growth-floor binding rate: 48.25%.
+- Average growth-floor value: 12.58%.
+
+The best aggressive candidate was then passed through the full structural audit.
+
+Aggressive audit command:
+
+```bash
+PYTHONUNBUFFERED=1 python scripts/run_phase19_structural_v2_search.py \
+  --upstream-dir results_runpod/phase17/step1_phase19_fresh_overnight_v1 \
+  --seed-result results_runpod/phase19_growth_floor_aggressive_canonical_v1/best_overlay_v2_nonlev.json \
+  --out-dir results_runpod/phase19_growth_floor_aggressive_audit_canonical_v1 \
+  --daily-returns-path results_runpod/phase19_canonical_daily_cache_v1/daily_returns.csv \
+  --trade-cost-bps 10 \
+  --cost-stress-bps 20 \
+  --bootstrap-samples 1000 \
+  --save-top 24
+```
+
+Latest audited candidate:
+
+- Label: `PHASE19_STRUCT_01_phase19_seed_config`.
+- Source audit: `results_runpod/phase19_growth_floor_aggressive_audit_canonical_v1`.
+- Config hash: `1101f622a535bd9ff52611ea41ec4f19`.
+- Growth floor: `max_floor=0.52`, `min_floor=0.05`, `signal_floor=0.020`, `signal_cap=0.035`, `stress_cap=0.65`, `require_both_positive=false`, `min_activation=0.0`.
+- SRB: `bull_mult=1.10`, `crisis_mult=0.65`, `correction_alpha=0.30`.
+- 10 bps: Sharpe 1.131432, annual return 10.8409%, MDD -9.6120%, triple true.
+- 20 bps: Sharpe 1.070788, annual return 10.2961%, MDD -9.6850%, triple true.
+- 0 bps: Sharpe 1.191460, annual return 11.4057%, MDD -9.6507%, triple true.
+- 5 bps: Sharpe 1.157330, annual return 11.1098%, MDD -9.8477%, triple true.
+- PSR P(SR > 1): 65.32%.
+- Bootstrap triple success with 1000 six-month block samples: 31.2%.
+- Bootstrap Sharpe 95% CI: [0.627, 1.669].
+- Bootstrap annual return 95% CI: [6.05%, 15.82%].
+- Bootstrap MDD 95% CI: [-17.77%, -6.42%].
+
+Independent verification:
+
+- Trace: `results_runpod/phase19_growth_floor_aggressive_audit_canonical_v1/traces/01_phase19_seed`.
+- Output: `results_runpod/phase19_growth_floor_aggressive_audit_canonical_v1/independent_verification`.
+- Recomputed Sharpe: 1.131432.
+- Recomputed arithmetic annual return: 10.8409%.
+- Recomputed geometric CAGR: 10.8992%.
+- Recomputed annual vol: 9.5816%.
+- Recomputed MDD: -9.6120%.
+- Sortino: 1.8640.
+- Positive month rate: 62.28%.
+- Longest drawdown: 15 months.
+- Triple pass: true.
+
+Aggressive canonical subperiod behavior:
+
+- Full sample, 2016-07-31 to 2025-12-31: Sharpe 1.131, return 10.84%, MDD -9.61%, triple true.
+- Pre-COVID expansion, 2016-07-31 to 2019-12-31: Sharpe 1.156, return 10.26%, MDD -9.40%, triple true.
+- COVID recovery, 2020-01-31 to 2021-12-31: Sharpe 1.366, return 16.02%, MDD -5.94%, triple true.
+- Inflation tightening, 2022-01-31 to 2023-12-31: Sharpe 0.793, return 9.12%, MDD -9.61%, triple false.
+- Post-2023 extension, 2024-01-31 to 2025-12-31: Sharpe 1.367, return 8.40%, MDD -4.30%, triple false.
+- Calendar 2025: Sharpe 3.191, return 11.49%, MDD -0.59%, triple true.
+
+Aggressive temporal-selection audit:
+
+- Output: `results_runpod/phase19_temporal_selection_aggressive_canonical_v1`.
+- Replayable candidates: 31.
+- Full 10 bps triples: 11 of 31.
+- Full 20 bps triples: 5 of 31.
+- Pre-2024 10 bps triples: 11 of 31.
+- Pre-2024 20 bps triples: 5 of 31.
+- 2024-2025 standalone triples: 0 at both 10 bps and 20 bps.
+- 2022-2023 inflation standalone triples: 1 at 10 bps and 0 at 20 bps.
+- Best pre-2024 selected at 10 bps: `PHASE19_STRUCT_27_stop_cash_guard`, holdout 2024-2025 Sharpe 1.374, return 8.35%, MDD -4.13%, triple false.
+- Best pre-2024 selected at 20 bps: `PHASE19_STRUCT_01_phase19_seed_config`, holdout 2024-2025 Sharpe 1.267, return 7.82%, MDD -4.55%, triple false.
+
+Final current status:
+
+- Current best is now `PHASE19_STRUCT_01_phase19_seed_config` from `phase19_growth_floor_aggressive_audit_canonical_v1`.
+- Compared with `phase19_growth_floor_audit_canonical_v1`, the aggressive candidate slightly lowers full-sample annual return but improves Sharpe, 20 bps MDD margin, bootstrap triple-success mean, positive-month rate, and post-2023 return/MDD.
+- It still does not establish subperiod-invariant triple-target performance.

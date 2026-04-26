@@ -40,6 +40,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--trade-cost-bps", type=float, default=10.0)
     parser.add_argument("--cost-stress-bps", type=float, default=20.0)
     parser.add_argument("--save-top", type=int, default=16)
+    parser.add_argument("--preset", choices=["standard", "aggressive"], default="standard")
+    parser.add_argument("--daily-returns-path", type=Path, default=None)
     return parser.parse_args()
 
 
@@ -129,43 +131,56 @@ def target_margin(metrics: Dict[str, Any]) -> float:
     )
 
 
-def candidate_configs(seed: Dict[str, Any]) -> List[Tuple[str, Dict[str, Any]]]:
-    floors = [0.08, 0.12, 0.16, 0.20, 0.24]
-    signal_floors = [0.015, 0.025, 0.035]
-    signal_caps = [0.060, 0.085]
-    stress_caps = [0.32, 0.45]
-    both_positive = [True, False]
+def candidate_configs(seed: Dict[str, Any], preset: str) -> List[Tuple[str, Dict[str, Any]]]:
+    if preset == "aggressive":
+        floors = [0.28, 0.36, 0.44, 0.52]
+        min_floors = [0.05, 0.10]
+        signal_floors = [0.000, 0.010, 0.020]
+        signal_caps = [0.035, 0.055]
+        stress_caps = [0.45, 0.65]
+        both_positive = [True, False]
+        min_activation = 0.0
+    else:
+        floors = [0.08, 0.12, 0.16, 0.20, 0.24]
+        min_floors = [0.04]
+        signal_floors = [0.015, 0.025, 0.035]
+        signal_caps = [0.060, 0.085]
+        stress_caps = [0.32, 0.45]
+        both_positive = [True, False]
+        min_activation = 0.10
     candidates: List[Tuple[str, Dict[str, Any]]] = []
     candidates.append(("growth_floor_off_seed", clone_config(seed) or {}))
     for max_floor in floors:
-        for signal_floor in signal_floors:
-            for signal_cap in signal_caps:
-                if signal_cap <= signal_floor:
-                    continue
-                for stress_cap in stress_caps:
-                    for require_both in both_positive:
-                        cfg = clone_config(seed) or {}
-                        cfg["growth_floor"] = {
-                            "lookback": 3,
-                            "require_policy_benign": True,
-                            "require_both_positive": require_both,
-                            "signal_floor": signal_floor,
-                            "signal_cap": signal_cap,
-                            "stress_floor": 0.05,
-                            "stress_cap": stress_cap,
-                            "drawdown_floor": 0.015,
-                            "drawdown_cap": 0.080,
-                            "vol_trigger": 0.85,
-                            "vol_cap": 1.30,
-                            "min_floor": min(0.04, max_floor),
-                            "max_floor": max_floor,
-                            "min_activation": 0.10,
-                        }
-                        name = (
-                            f"gf_m{max_floor:.2f}_sf{signal_floor:.3f}_sc{signal_cap:.3f}_"
-                            f"tc{stress_cap:.2f}_{'both' if require_both else 'either'}"
-                        )
-                        candidates.append((name, cfg))
+        for min_floor in min_floors:
+            for signal_floor in signal_floors:
+                for signal_cap in signal_caps:
+                    if signal_cap <= signal_floor:
+                        continue
+                    for stress_cap in stress_caps:
+                        for require_both in both_positive:
+                            cfg = clone_config(seed) or {}
+                            cfg["growth_floor"] = {
+                                "lookback": 3,
+                                "require_policy_benign": True,
+                                "require_both_positive": require_both,
+                                "signal_floor": signal_floor,
+                                "signal_cap": signal_cap,
+                                "stress_floor": 0.05,
+                                "stress_cap": stress_cap,
+                                "drawdown_floor": 0.015,
+                                "drawdown_cap": 0.080,
+                                "vol_trigger": 0.85,
+                                "vol_cap": 1.30,
+                                "min_floor": min(min_floor, max_floor),
+                                "max_floor": max_floor,
+                                "min_activation": min_activation,
+                            }
+                            name = (
+                                f"gf_{preset}_m{max_floor:.2f}_min{min_floor:.2f}_"
+                                f"sf{signal_floor:.3f}_sc{signal_cap:.3f}_"
+                                f"tc{stress_cap:.2f}_{'both' if require_both else 'either'}"
+                            )
+                            candidates.append((name, cfg))
     return candidates
 
 
@@ -237,13 +252,15 @@ def write_summary(out_dir: Path, ranked: Sequence[Dict[str, Any]], trade_cost_bp
 def main() -> None:
     args = parse_args()
     args.out_dir.mkdir(parents=True, exist_ok=True)
+    if args.daily_returns_path is not None:
+        os.environ["PHASE_DAILY_RETURNS_PATH"] = str(args.daily_returns_path.resolve())
     mod = load_benchmark(args.upstream_dir)
     seed = load_seed_config(args.seed_result, mod)
     ctx = mod.psa.build_context(args.out_dir, False, False)
     if ctx.pit_regime is None:
         raise RuntimeError("PIT regime is required for Phase 19 growth-floor search.")
 
-    candidates = candidate_configs(seed)
+    candidates = candidate_configs(seed, args.preset)
     records: List[Dict[str, Any]] = []
     print(f"[INFO] Candidate count: {len(candidates)}")
     for idx, (label, config) in enumerate(candidates, start=1):

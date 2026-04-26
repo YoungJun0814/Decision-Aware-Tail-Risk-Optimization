@@ -3811,6 +3811,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--trade-cost-bps", type=float, default=0.0)
     parser.add_argument("--bootstrap-samples", type=int, default=DEFAULT_BOOTSTRAP_SAMPLES)
     parser.add_argument("--bootstrap-block-size", type=int, default=DEFAULT_BOOTSTRAP_BLOCK_SIZE)
+    parser.add_argument("--daily-returns-path", type=Path, default=None)
     return parser.parse_args()
 
 
@@ -3825,6 +3826,9 @@ def main() -> None:
     print(f"[INFO] Mode: {'quick' if args.quick else 'full'}")
     print(f"[INFO] Trade cost (bps): {args.trade_cost_bps:.2f}")
     print(f"[INFO] Bootstrap samples: {args.bootstrap_samples} | block size: {args.bootstrap_block_size}")
+    if args.daily_returns_path is not None:
+        psa.DAILY_RETURNS_CACHE_PATH = args.daily_returns_path.resolve()
+        print(f"[INFO] Daily returns cache: {psa.DAILY_RETURNS_CACHE_PATH}")
 
     ctx = psa.build_context(args.out_dir, args.refresh_data, args.refresh_regime)
     print(f"[INFO] Months: {len(ctx.month_ends)} | Assets: {ctx.assets}")

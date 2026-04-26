@@ -45,10 +45,21 @@ def resolve_env_path(name: str, default: Path) -> Path:
     return path
 
 
+def resolve_optional_env_path(name: str) -> Optional[Path]:
+    raw = os.environ.get(name)
+    if not raw:
+        return None
+    path = Path(raw)
+    if not path.is_absolute():
+        path = ROOT / path
+    return path
+
+
 PHASE17_STEP1_DIR = resolve_env_path(
     "PHASE17_STEP1_DIR",
     ROOT / "results_runpod" / "phase17" / "step1",
 )
+DAILY_RETURNS_CACHE_PATH = resolve_optional_env_path("PHASE_DAILY_RETURNS_PATH")
 
 R6_WEIGHT_PATHS = [
     PHASE17_STEP1_DIR / "ExpA_R6_pit_shifted_weights.csv",
@@ -256,9 +267,34 @@ def download_daily_returns(
     cache_path: Path,
     refresh: bool,
 ) -> pd.DataFrame:
+    def read_cache(path: Path) -> pd.DataFrame:
+        df = pd.read_csv(path, index_col=0, parse_dates=True).sort_index()
+        required = list(dict.fromkeys(tickers))
+        missing = [ticker for ticker in required if ticker not in df.columns]
+        if missing:
+            raise RuntimeError(f"Daily return cache {path} is missing columns: {missing}")
+        if df.empty:
+            raise RuntimeError(f"Daily return cache {path} is empty.")
+        if pd.Timestamp(df.index.min()) > pd.Timestamp(start_date):
+            raise RuntimeError(
+                f"Daily return cache {path} starts at {df.index.min()}, after required start {start_date}."
+            )
+        if pd.Timestamp(df.index.max()) < pd.Timestamp(end_date):
+            raise RuntimeError(
+                f"Daily return cache {path} ends at {df.index.max()}, before required end {end_date}."
+            )
+        return df.reindex(columns=required)
+
+    canonical_path = DAILY_RETURNS_CACHE_PATH
+    if canonical_path is not None and canonical_path.exists() and not refresh:
+        df = read_cache(canonical_path)
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        if canonical_path.resolve() != cache_path.resolve():
+            df.to_csv(cache_path)
+        return df
+
     if cache_path.exists() and not refresh:
-        df = pd.read_csv(cache_path, index_col=0, parse_dates=True)
-        return df.sort_index()
+        return read_cache(cache_path)
 
     raw = yf.download(
         list(dict.fromkeys(tickers)),
@@ -277,6 +313,9 @@ def download_daily_returns(
     daily.index = pd.to_datetime(daily.index)
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     daily.to_csv(cache_path)
+    if canonical_path is not None:
+        canonical_path.parent.mkdir(parents=True, exist_ok=True)
+        daily.to_csv(canonical_path)
     return daily.sort_index()
 
 

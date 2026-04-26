@@ -44,6 +44,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--target-sharpe", type=float, default=1.0)
     parser.add_argument("--target-return", type=float, default=0.10)
     parser.add_argument("--target-mdd", type=float, default=-0.10)
+    parser.add_argument("--daily-returns-path", type=Path, default=None)
     return parser.parse_args()
 
 
@@ -61,8 +62,8 @@ def load_benchmark(upstream_dir: Path):
 
 def load_candidates(path: Path, limit: int) -> List[Tuple[str, Dict[str, Any]]]:
     df = pd.read_csv(path)
-    if "config_json" not in df.columns:
-        raise ValueError(f"Candidate CSV does not contain config_json: {path}")
+    if "config_json" not in df.columns and "resolved_config_json" not in df.columns:
+        raise ValueError(f"Candidate CSV does not contain config JSON columns: {path}")
     if limit > 0:
         df = df.head(limit)
     candidates = []
@@ -72,7 +73,18 @@ def load_candidates(path: Path, limit: int) -> List[Tuple[str, Dict[str, Any]]]:
         if label in seen:
             continue
         seen.add(label)
-        candidates.append((label, json.loads(str(row["config_json"]))))
+        config_json = row.get("resolved_config_json")
+        if pd.isna(config_json) or not str(config_json).strip():
+            config_json = row.get("config_json")
+        if pd.isna(config_json) or not str(config_json).strip():
+            continue
+        try:
+            config = json.loads(str(config_json))
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(config, dict) or "mix" not in config or "sleeve" not in config:
+            continue
+        candidates.append((label, config))
     return candidates
 
 
@@ -323,6 +335,8 @@ def write_summary(out_dir: Path, df: pd.DataFrame, costs: Sequence[float]) -> No
 def main() -> None:
     args = parse_args()
     args.out_dir.mkdir(parents=True, exist_ok=True)
+    if args.daily_returns_path is not None:
+        os.environ["PHASE_DAILY_RETURNS_PATH"] = str(args.daily_returns_path.resolve())
     mod = load_benchmark(args.upstream_dir)
     ctx = mod.psa.build_context(args.out_dir, False, False)
     if ctx.pit_regime is None:

@@ -45,6 +45,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--save-top", type=int, default=24)
     parser.add_argument("--refresh-data", action="store_true")
     parser.add_argument("--refresh-regime", action="store_true")
+    parser.add_argument("--daily-returns-path", type=Path, default=None)
     return parser.parse_args()
 
 
@@ -308,6 +309,8 @@ def write_summary(out_dir: Path, ranked: Sequence[Dict[str, Any]], methodology: 
 def main() -> None:
     args = parse_args()
     args.out_dir.mkdir(parents=True, exist_ok=True)
+    if args.daily_returns_path is not None:
+        os.environ["PHASE_DAILY_RETURNS_PATH"] = str(args.daily_returns_path.resolve())
     mod = load_benchmark(args.upstream_dir)
     seed = load_seed_config(args.seed_result, mod)
 
