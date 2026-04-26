@@ -179,3 +179,82 @@ Technical audit notes:
 - Target inflation-tightening Sharpe specifically, likely through an inflation/stagflation expert, carry-aware commodity/TIPS sleeve, or regime-specific defensive allocation rather than global hyperparameter tuning.
 - Keep the robust target-margin selection rule. It correctly rejected higher-return but thinner-MDD-headroom stacks in favor of a candidate with better minimum target cushion.
 - Add a stricter robustness gate for future searches: require full-sample triple, 20 bps triple, and improved inflation-tightening Sharpe before spending time on fine hyperparameter optimization.
+
+## 2026-04-26 Overnight Fresh Revalidation And Structural V2
+
+### Fresh upstream regeneration
+
+RunPod fresh upstream regeneration was started from the uploaded repo bundle:
+
+```bash
+OUT_DIR=results_runpod/phase17/step1_phase19_fresh_overnight_v1 RUN_BATCH_SIZE=32 PYTHONUNBUFFERED=1 bash scripts/run_phase17_step1_pit_safe.sh
+```
+
+Technical execution bug found and fixed before the run could proceed:
+
+- `scripts/run_phase17_step1_pit_safe.sh` used `--scaler_type expanding`.
+- `run_walkforward.py` only defines `--scaler-type`.
+- Both R6 and R7 fresh upstream commands now use `--scaler-type expanding`.
+
+Observed fresh R6 status/result:
+
+- R6 completed and R7 was running at the time of this note.
+- Fresh R6 ensemble after vol targeting: Sharpe 0.898, annual return 4.53%, MDD -7.78%, triple false.
+- This is expected because the upstream sleeve is not the final model; the Phase 19 overlay is responsible for the higher return/risk balance.
+
+### Structural V2 search on current upstream snapshot
+
+New runner:
+
+```bash
+python scripts/run_phase19_structural_v2_search.py --upstream-dir results_runpod/phase17/step1 --out-dir results_runpod/phase19_structural_v2_current_upstream_local_v1 --bootstrap-samples 300 --save-top 16
+```
+
+Best current-upstream structural candidate:
+
+- Label: `PHASE19_STRUCT_15_srb_off_expert_slower_reentry`
+- Mechanism: remove SRB, add inflation-crisis specialist routing, and slow re-entry after stop-loss transitions.
+- Sharpe: 1.156
+- Annual return: 12.08%
+- MDD: -9.06%
+- Triple: true
+- 20 bps stress: Sharpe 1.113, annual return 11.64%, MDD -9.15%, triple true
+- Inflation-tightening 2022-01-31 to 2023-12-31: Sharpe 1.144, annual return 15.69%, MDD -7.71%, triple true
+- Probabilistic Sharpe Ratio P(SR > 1): 67.0%
+- Probabilistic Sharpe Ratio P(SR > 0): 99.94%
+- Bootstrap triple success mean with 300 samples: 39.0%
+
+Interpretation:
+
+- This is the strongest structural result so far on the existing upstream snapshot.
+- The improvement is not a small hyperparameter effect: the main change is architectural, replacing the harmful SRB layer with an inflation/stress specialist and execution re-entry guard.
+- PSR is encouraging but not decisive: P(SR > 1) around 67% still argues for conservative thesis wording and fresh-upstream confirmation.
+- It is still not a final thesis claim until the same structure is validated on the fresh RunPod upstream outputs.
+
+### RunPod continuation queue
+
+Uploaded and syntax-checked:
+
+- `scripts/run_phase19_structural_v2_search.py`
+- `scripts/run_phase19_overnight_fresh_queue_runpod.sh`
+
+The queue is running on RunPod and waiting for:
+
+- `results_runpod/phase17/step1_phase19_fresh_overnight_v1/ExpA_R6_pit_shifted_returns.csv`
+- `results_runpod/phase17/step1_phase19_fresh_overnight_v1/ExpA_R6_pit_shifted_weights.csv`
+- `results_runpod/phase17/step1_phase19_fresh_overnight_v1/ExpA_R7_pit_shifted_returns.csv`
+- `results_runpod/phase17/step1_phase19_fresh_overnight_v1/ExpA_R7_pit_shifted_weights.csv`
+- `results_runpod/phase17/step1_phase19_fresh_overnight_v1/pit_shift_manifest.json`
+
+After those files appear, it will automatically run:
+
+```bash
+PHASE17_STEP1_DIR=results_runpod/phase17/step1_phase19_fresh_overnight_v1 python scripts/run_phase18_nonleveraged_v2_benchmark.py --quick --top-k 2 --save-top 12 --trade-cost-bps 10 --bootstrap-samples 500 --out-dir results_runpod/phase19_fresh_upstream_overlay_quick_v1
+python scripts/run_phase19_structural_v2_search.py --upstream-dir results_runpod/phase17/step1_phase19_fresh_overnight_v1 --out-dir results_runpod/phase19_structural_v2_fresh_upstream_v1 --trade-cost-bps 10 --cost-stress-bps 20 --bootstrap-samples 1000 --save-top 24
+```
+
+Queue log:
+
+- `/workspace/Decision-Aware-Tail-Risk-Optimization/logs/phase19_overnight_fresh_queue_v1.nohup.log`
+
+The key next question is whether `PHASE19_STRUCT_15_srb_off_expert_slower_reentry` remains triple-target on the fresh R6/R7 upstream sleeves.
