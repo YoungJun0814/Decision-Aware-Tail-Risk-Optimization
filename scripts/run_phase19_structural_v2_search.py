@@ -9,6 +9,9 @@ from a known full Overlay V2 configuration and tests structural hypotheses:
 2. Inflation/stress specialist routing, because the 2022-2023 subperiod was
    the weakest part of the otherwise triple-target result.
 3. Mild drawdown gating, only when it preserves the non-leveraged semantics.
+4. Cash-gated policy/hierarchical allocators, because fresh-upstream validation
+   showed the remaining failure mode is an MDD breach during multi-asset stress,
+   not insufficient Sharpe.
 
 The selection rule is stricter than the base benchmark: candidates are ranked
 by full-sample triple, 20 bps triple, inflation-tightening Sharpe, and then
@@ -141,6 +144,110 @@ def candidate_configs(seed: Dict[str, Any]) -> List[Tuple[str, str, Dict[str, An
         "allow_leverage": False,
         "gross_cap": 1.0,
     }
+    policy_soft_cash = {
+        "lookback": 3,
+        "loss_floor": 0.025,
+        "stress_floor": 0.15,
+        "stress_cap": 0.55,
+        "similarity_floor": 0.0,
+        "similarity_cap": 0.95,
+        "vol_trigger": 0.90,
+        "vol_cap": 1.30,
+        "caution_threshold": 0.08,
+        "defense_threshold": 0.18,
+        "caution_risk_cap": 0.86,
+        "caution_cash_floor": 0.08,
+        "defense_risk_cap": 0.72,
+        "defense_cash_floor": 0.18,
+        "caution_deadband": 0.0,
+        "defense_deadband": 0.0,
+        "caution_rebalance_fraction": 1.0,
+        "defense_rebalance_fraction": 1.0,
+        "caution_soft_threshold_scale": 0.95,
+        "caution_hard_threshold_scale": 0.95,
+        "defense_soft_threshold_scale": 0.85,
+        "defense_hard_threshold_scale": 0.90,
+        "defense_reentry_fraction_scale": 0.85,
+    }
+    policy_balanced_cash = {
+        **policy_soft_cash,
+        "lookback": 2,
+        "loss_floor": 0.020,
+        "stress_floor": 0.10,
+        "stress_cap": 0.45,
+        "caution_threshold": 0.05,
+        "defense_threshold": 0.12,
+        "caution_risk_cap": 0.82,
+        "caution_cash_floor": 0.10,
+        "defense_risk_cap": 0.65,
+        "defense_cash_floor": 0.25,
+        "defense_soft_threshold_scale": 0.80,
+        "defense_hard_threshold_scale": 0.85,
+        "defense_reentry_fraction_scale": 0.75,
+    }
+    policy_strict_cash = {
+        **policy_balanced_cash,
+        "lookback": 1,
+        "loss_floor": 0.016,
+        "stress_floor": 0.05,
+        "stress_cap": 0.35,
+        "caution_threshold": 0.03,
+        "defense_threshold": 0.08,
+        "caution_risk_cap": 0.76,
+        "caution_cash_floor": 0.14,
+        "defense_risk_cap": 0.58,
+        "defense_cash_floor": 0.32,
+        "defense_soft_threshold_scale": 0.75,
+        "defense_hard_threshold_scale": 0.80,
+        "defense_reentry_fraction_scale": 0.65,
+    }
+    hier_balanced_cash = {
+        "stress_floor": 0.10,
+        "stress_cap": 0.50,
+        "drawdown_floor": 0.030,
+        "drawdown_cap": 0.070,
+        "vol_trigger": 0.90,
+        "vol_cap": 1.25,
+        "caution_threshold": 0.15,
+        "defense_threshold": 0.35,
+        "caution_risk_cap": 0.84,
+        "caution_growth_cap": 0.54,
+        "caution_defensive_floor": 0.25,
+        "caution_cash_floor": 0.09,
+        "defense_risk_cap": 0.65,
+        "defense_growth_cap": 0.36,
+        "defense_defensive_floor": 0.30,
+        "defense_cash_floor": 0.25,
+    }
+    hier_strict_cash = {
+        **hier_balanced_cash,
+        "stress_floor": 0.05,
+        "stress_cap": 0.40,
+        "drawdown_floor": 0.025,
+        "drawdown_cap": 0.060,
+        "caution_threshold": 0.10,
+        "defense_threshold": 0.25,
+        "caution_risk_cap": 0.78,
+        "caution_growth_cap": 0.46,
+        "caution_cash_floor": 0.14,
+        "defense_risk_cap": 0.58,
+        "defense_growth_cap": 0.30,
+        "defense_cash_floor": 0.32,
+    }
+    stop_cash_guard = None
+    if seed.get("stop"):
+        stop_cash_guard = {
+            **(clone_config(seed.get("stop")) or {}),
+            "soft_sl_thresh": -0.017,
+            "hard_sl_thresh": -0.032,
+            "soft_growth_frac": 0.45,
+            "soft_cash": 0.04,
+            "hard_growth_frac": 0.15,
+            "hard_cash": 0.18,
+            "reentry_confirm_days": max(int((seed.get("stop") or {}).get("reentry_confirm_days", 1)), 2),
+            "switch_cooldown_days": max(int((seed.get("stop") or {}).get("switch_cooldown_days", 0)), 2),
+            "reentry_transition_fraction": min(float((seed.get("stop") or {}).get("reentry_transition_fraction", 1.0)), 0.55),
+        }
 
     items: List[Tuple[str, str, Dict[str, Any], List[str]]] = [
         ("seed", "phase19_seed_config", clone_config(seed) or {}, ["baseline_reference"]),
@@ -157,6 +264,17 @@ def candidate_configs(seed: Dict[str, Any]) -> List[Tuple[str, str, Dict[str, An
         ("drawdown", "srb_off_expert_mild_s7", with_updates(seed, srb=None, expert=inflation_crisis_expert, s7=mild_s7), ["srb_removed", "inflation_crisis_specialist_router", "mild_drawdown_gate"]),
         ("s1", "srb_off_calm_s1", with_updates(seed, srb=None, s1=calm_s1), ["srb_removed", "calibrated_vol_target"]),
         ("s1", "srb_off_expert_calm_s1", with_updates(seed, srb=None, expert=inflation_crisis_expert, s1=calm_s1), ["srb_removed", "inflation_crisis_specialist_router", "calibrated_vol_target"]),
+        ("policy", "policy_soft_cash_gate", with_updates(seed, policy=policy_soft_cash), ["cash_floor_policy_gate"]),
+        ("policy", "policy_balanced_cash_gate", with_updates(seed, policy=policy_balanced_cash), ["cash_floor_policy_gate"]),
+        ("policy", "policy_strict_cash_gate", with_updates(seed, policy=policy_strict_cash), ["cash_floor_policy_gate"]),
+        ("policy", "policy_balanced_cash_srb_off", with_updates(seed, srb=None, policy=policy_balanced_cash), ["srb_removed", "cash_floor_policy_gate"]),
+        ("policy", "policy_strict_cash_srb_off", with_updates(seed, srb=None, policy=policy_strict_cash), ["srb_removed", "cash_floor_policy_gate"]),
+        ("hier", "hier_balanced_cash_gate", with_updates(seed, hier=hier_balanced_cash), ["hierarchical_cash_gate"]),
+        ("hier", "hier_strict_cash_gate", with_updates(seed, hier=hier_strict_cash), ["hierarchical_cash_gate"]),
+        ("hier", "hier_balanced_cash_srb_off", with_updates(seed, srb=None, hier=hier_balanced_cash), ["srb_removed", "hierarchical_cash_gate"]),
+        ("hier", "hier_strict_cash_srb_off", with_updates(seed, srb=None, hier=hier_strict_cash), ["srb_removed", "hierarchical_cash_gate"]),
+        ("policy_hier", "policy_hier_balanced_cash_gate", with_updates(seed, policy=policy_balanced_cash, hier=hier_balanced_cash), ["cash_floor_policy_gate", "hierarchical_cash_gate"]),
+        ("policy_hier", "policy_hier_strict_cash_gate", with_updates(seed, policy=policy_strict_cash, hier=hier_strict_cash), ["cash_floor_policy_gate", "hierarchical_cash_gate"]),
     ]
 
     stop = clone_config(seed.get("stop")) or {}
@@ -175,6 +293,35 @@ def candidate_configs(seed: Dict[str, Any]) -> List[Tuple[str, str, Dict[str, An
                 ["srb_removed", "inflation_crisis_specialist_router", "execution_reentry_guard"],
             )
         )
+        if stop_cash_guard is not None:
+            items.extend(
+                [
+                    (
+                        "execution",
+                        "stop_cash_guard",
+                        with_updates(seed, stop=stop_cash_guard),
+                        ["execution_cash_stop_guard"],
+                    ),
+                    (
+                        "policy_execution",
+                        "policy_balanced_cash_stop_guard",
+                        with_updates(seed, policy=policy_balanced_cash, stop=stop_cash_guard),
+                        ["cash_floor_policy_gate", "execution_cash_stop_guard"],
+                    ),
+                    (
+                        "policy_execution",
+                        "policy_strict_cash_stop_guard",
+                        with_updates(seed, policy=policy_strict_cash, stop=stop_cash_guard),
+                        ["cash_floor_policy_gate", "execution_cash_stop_guard"],
+                    ),
+                    (
+                        "hier_execution",
+                        "hier_balanced_cash_stop_guard",
+                        with_updates(seed, hier=hier_balanced_cash, stop=stop_cash_guard),
+                        ["hierarchical_cash_gate", "execution_cash_stop_guard"],
+                    ),
+                ]
+            )
 
     # A small sleeve structural variant, not a broad hyperparameter sweep.
     if seed.get("sleeve"):

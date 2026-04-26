@@ -286,3 +286,90 @@ Observed confirmation in the new log:
 - `8 missing dates, forward-filling then neutral-filling initial gaps`
 
 This v2 regeneration supersedes the earlier v1 fresh run.
+
+### Fresh-v2 final overlay and structural results
+
+The fresh-v2 upstream regeneration completed from scratch after the PIT neutral-fill fix.
+
+Fresh upstream coverage:
+
+- R6 months: 114
+- R7 months: 114
+- Evaluation span: 2016-07-31 to 2025-12-31
+- Coverage validation: passed through 2025-12-31
+
+Fresh overlay quick result:
+
+- Best label: `V2_STACK_MIX {'mode': 'hard', 'high_threshold': 0.82, 'high_mix': 0.75, 'base_mix': 0.5, 'lookback': 3, 'tie_tol': 0.002}`
+- Sharpe: 1.077
+- Annual return: 10.45%
+- MDD: -10.60%
+- Triple: false
+- Interpretation: fresh end-to-end rerun preserved Sharpe and return, but MDD missed by about 60 bps.
+
+Fresh structural V2 using the previous Phase 19 structural seed:
+
+- Best label: `PHASE19_STRUCT_01_phase19_seed_config`
+- Sharpe: 1.061
+- Annual return: 10.34%
+- MDD: -12.06%
+- Triple: false
+- Interpretation: the current-upstream `srb_off_expert_slower_reentry` result did not generalize to fresh upstream. Its weakness is MDD, especially around the 2022 inflation-tightening drawdown.
+
+Drawdown diagnosis:
+
+- Fresh overlay/structural failures are no longer primarily a return problem.
+- The core failure is the 2022-06 to 2022-09 episode, when SPY, ACWX, VNQ, DBC, TLT, TIP, GLD, and defensive equity sleeves all sold off together.
+- In that environment, rotating from growth to bonds/gold/commodities was not sufficient. The strategy needed an explicit BIL/cash governor after observable stress.
+
+### Fresh overlay seed plus policy cash gate
+
+New structural candidate run:
+
+```bash
+PYTHONUNBUFFERED=1 python scripts/run_phase19_structural_v2_search.py \
+  --upstream-dir results_runpod/phase17/step1_phase19_fresh_overnight_v1 \
+  --seed-result results_runpod/phase19_fresh_upstream_overlay_quick_v1/best_overlay_v2_nonlev.json \
+  --out-dir results_runpod/phase19_structural_cashgate_fresh_overlay_seed_v1 \
+  --trade-cost-bps 10 \
+  --cost-stress-bps 20 \
+  --bootstrap-samples 500 \
+  --save-top 24
+```
+
+Best fresh cash-gate candidate:
+
+- Label: `PHASE19_STRUCT_16_policy_balanced_cash_gate`
+- Mechanism: add a monthly policy cash gate to the fresh overlay winner. The gate uses only prior R6/R7 trailing losses plus PIT regime/realized-vol stress to impose risk caps and BIL cash floors in caution/defense states.
+- Sharpe: 1.084
+- Annual return: 10.41%
+- MDD: -9.81%
+- Triple: true at 10 bps
+- 20 bps stress: Sharpe 1.021, annual return 9.83%, MDD -10.15%, triple false
+- Inflation-tightening 2022-01-31 to 2023-12-31: Sharpe 0.701, annual return 8.21%, MDD -9.71%, triple false
+- PSR P(SR > 1): 60.1%
+- Bootstrap triple success mean with 500 block samples: 24.6%
+
+Layer activity:
+
+- Policy caution rate: 0.88%
+- Policy defense rate: 8.77%
+- Average policy cash floor: 2.28%
+- Soft stop trigger rate: 22.81%
+- Hard stop trigger rate: 11.40%
+- Average total turnover cost at 10 bps: 0.0507% per month
+
+Ablation:
+
+- Full candidate: Sharpe 1.084, return 10.41%, MDD -9.81%, triple true.
+- `no_policy`: Sharpe 1.077, return 10.45%, MDD -10.60%, triple false.
+- `no_stop`: Sharpe 1.095, return 10.59%, MDD -12.33%, triple false.
+- `no_srb`: Sharpe 1.130, return 11.55%, MDD -10.67%, triple false.
+- Interpretation: the policy cash gate is doing the exact missing job: it gives up only about 4 bps of annual return versus the fresh overlay seed while improving MDD by about 79 bps. The stop layer remains essential for drawdown control.
+
+Status:
+
+- A fresh end-to-end triple-target candidate now exists after the PIT fix.
+- It is not yet robust enough for final thesis claims because the 20 bps stress test and bootstrap success rate remain weak.
+- Next active run: `scripts/run_phase19_cashgate_refine_search.py`, output `results_runpod/phase19_cashgate_refine_fresh_overlay_seed_v1`, log `logs/phase19_cashgate_refine_fresh_overlay_seed_v1.nohup.log`.
+- Refinement target: keep the 10 bps triple while improving 20 bps cost-stress return/MDD headroom through policy-gate neighborhood, SRB return-recovery variants, and rebalance guards.
