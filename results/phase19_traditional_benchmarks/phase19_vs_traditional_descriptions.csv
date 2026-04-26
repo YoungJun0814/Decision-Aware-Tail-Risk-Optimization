@@ -1,0 +1,9 @@
+strategy,description
+Phase 19 current,Latest canonical candidate PHASE19_STRUCT_01_phase19_seed_config.
+SPY Buy & Hold,100% SPY equity market benchmark.
+60/40 SPY/IEF,Classic balanced equity/intermediate Treasury proxy.
+Equal Weight 13,Naive 1/N allocation across the project universe.
+Inverse Vol 13,Rolling 36-month inverse-volatility portfolio with 25% single-asset cap.
+Permanent Portfolio,Simplified Harry Browne style stock/bond/gold/cash allocation.
+All Weather Simple,Simplified risk-balanced stock/bond/gold/commodity allocation.
+Top-3 Momentum,Classic 12-month cross-sectional momentum among the 13 assets.
