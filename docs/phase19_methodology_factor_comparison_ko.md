@@ -78,8 +78,6 @@ Factor cumulative 결과:
 | --- | --- |
 | `results/phase19_methodology_benchmarks/methodology_target_region.png` | 전통 방법론 target-region 그래프 |
 | `results/phase19_methodology_benchmarks/methodology_target_region.pdf` | 논문/슬라이드용 PDF |
-| `results/phase19_methodology_benchmarks/methodology_target_region_ff3_ff5.png` | FF3/FF5 fitted가 포함된 동일 그래프, 이미지 캐시 회피용 명시 파일명 |
-| `results/phase19_methodology_benchmarks/methodology_target_region_ff3_ff5.pdf` | FF3/FF5 fitted 포함 PDF |
 | `results/phase19_methodology_benchmarks/methodology_benchmark_metrics.csv` | 전통 방법론 지표 |
 | `results/phase19_methodology_benchmarks/methodology_benchmark_returns.csv` | 전통 방법론 월간 수익률 |
 | `results/phase19_methodology_benchmarks/fama_french_alpha.png` | factor-adjusted alpha 그래프 |
@@ -92,13 +90,11 @@ Factor cumulative 결과:
 
 ## 전통 방법론 비교 결과
 
-평가 기간은 2016-07-31부터 2025-12-31까지다. 전통 방법론 벤치마크에는 월간 리밸런싱 시 10 bps 거래비용을 적용했다. `FF3 fitted`와 `FF5 fitted`는 사용자의 요청에 따라 같은 그래프에 추가했지만, 이는 독립 투자전략이 아니라 Phase 19 월간 초과수익률을 Fama-French 요인으로 ex-post 적합한 설명 모델이다. 따라서 표의 Triple 칸에는 `FIT`로 표시했다.
+평가 기간은 2016-07-31부터 2025-12-31까지다. 전통 방법론 벤치마크에는 월간 리밸런싱 시 10 bps 거래비용을 적용했다. Fama-French fitted 값은 사후 회귀 적합선이라 독립 투자전략 벤치마크가 아니므로, 메인 성과 비교 그래프에서는 제외하고 factor attribution 섹션에서만 별도로 해석한다.
 
 | 전략 | Sharpe | 연율 수익률 | MDD | Triple |
 | --- | ---: | ---: | ---: | --- |
 | Phase 19 current | 1.131 | 10.84% | -9.61% | PASS |
-| FF3 fitted | 1.964 | 10.84% | -7.32% | FIT |
-| FF5 fitted | 1.854 | 10.84% | -7.26% | FIT |
 | 60/40 SPY/IEF | 0.934 | 9.49% | -20.54% | FAIL |
 | Equal Weight 13 | 0.846 | 8.06% | -14.11% | FAIL |
 | Inverse Vol 13 | 0.891 | 5.57% | -12.04% | FAIL |
@@ -111,7 +107,6 @@ Factor cumulative 결과:
 
 ```text
 독립적인 long-only allocation benchmark 중에서는 현재 Phase 19 후보만 Sharpe >= 1, return >= 10%, MDD >= -10%를 동시에 만족한다.
-FF3/FF5 fitted는 같은 target 영역에 들어가지만, 이는 Phase 19 수익률을 사후적으로 적합한 설명선이므로 투자전략 benchmark로 PASS 처리하지 않는다.
 HRP는 Sharpe와 MDD는 좋지만 return이 너무 낮다.
 60/40, Equal Weight, Permanent Portfolio, All Weather는 return 또는 MDD 조건을 충족하지 못한다.
 ```

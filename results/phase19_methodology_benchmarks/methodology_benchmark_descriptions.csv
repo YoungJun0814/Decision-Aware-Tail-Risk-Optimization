@@ -1,7 +1,5 @@
 strategy,description
 Phase 19 current,Latest canonical candidate PHASE19_STRUCT_01_phase19_seed_config.
-FF3 fitted,"Ex-post Fama-French 3-factor fitted values for Phase 19 excess returns; explanatory factor model, not an investable allocation benchmark."
-FF5 fitted,"Ex-post Fama-French 5-factor fitted values for Phase 19 excess returns; richer explanatory factor model, not an investable allocation benchmark."
 60/40 SPY/IEF,Classic monthly rebalanced equity/intermediate Treasury allocation.
 Equal Weight 13,Naive 1/N allocation across the same 13-asset universe.
 Inverse Vol 13,Rolling inverse-volatility risk-parity proxy with a 25% single-asset cap.

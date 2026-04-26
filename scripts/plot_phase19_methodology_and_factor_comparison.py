@@ -48,7 +48,6 @@ from plot_phase19_traditional_benchmarks import (  # noqa: E402
 
 OUT_DIR = ROOT / "results" / "phase19_methodology_benchmarks"
 FACTOR_CACHE_DIR = ROOT / "data" / "cache" / "fama_french"
-METHODOLOGY_FIGURE_STEMS = ["methodology_target_region", "methodology_target_region_ff3_ff5"]
 FF5_URL = "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/F-F_Research_Data_5_Factors_2x3_CSV.zip"
 MOM_URL = "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/F-F_Momentum_Factor_CSV.zip"
 
@@ -170,25 +169,6 @@ def build_methodology_benchmarks() -> dict[str, BenchmarkSpec]:
     }
 
 
-def fitted_factor_model_returns(phase19_returns: pd.Series, factor_cols: list[str], name: str) -> pd.Series:
-    """Ex-post factor-model fitted return for Phase 19.
-
-    This is an explanatory factor-model curve, not an independently investable
-    allocation benchmark. It is included in the methodology figure because it
-    answers the visual question: how much of Phase 19's path is captured by a
-    traditional factor model?
-    """
-    factors = load_or_download_factors(pd.Timestamp(phase19_returns.index.max()))
-    aligned = pd.DataFrame({"phase19": phase19_returns}).join(factors, how="inner").dropna()
-    y = aligned["phase19"] - aligned["RF"]
-    x = sm.add_constant(aligned[factor_cols])
-    fit = sm.OLS(y, x).fit()
-    fitted = fit.predict(x) + aligned["RF"]
-    fitted = fitted.reindex(phase19_returns.index)
-    fitted.name = name
-    return fitted
-
-
 def build_methodology_returns() -> tuple[pd.DataFrame, pd.DataFrame, pd.Series]:
     phase19 = load_phase19_returns()
     asset_returns = pd.read_csv(ASSET_RETURNS_PATH, index_col="Date", parse_dates=True).sort_index()
@@ -197,11 +177,7 @@ def build_methodology_returns() -> tuple[pd.DataFrame, pd.DataFrame, pd.Series]:
     series = {"Phase 19 current": phase19}
     descriptions = {
         "Phase 19 current": "Latest canonical candidate PHASE19_STRUCT_01_phase19_seed_config.",
-        "FF3 fitted": "Ex-post Fama-French 3-factor fitted values for Phase 19 excess returns; explanatory factor model, not an investable allocation benchmark.",
-        "FF5 fitted": "Ex-post Fama-French 5-factor fitted values for Phase 19 excess returns; richer explanatory factor model, not an investable allocation benchmark.",
     }
-    series["FF3 fitted"] = fitted_factor_model_returns(phase19, ["Mkt-RF", "SMB", "HML"], "FF3 fitted")
-    series["FF5 fitted"] = fitted_factor_model_returns(phase19, ["Mkt-RF", "SMB", "HML", "RMW", "CMA"], "FF5 fitted")
     for name, spec in build_methodology_benchmarks().items():
         series[name] = simulate_monthly_rebalanced(asset_returns, spec.weight_fn, TRADE_COST_BPS)
         descriptions[name] = spec.description
@@ -215,14 +191,7 @@ def build_methodology_returns() -> tuple[pd.DataFrame, pd.DataFrame, pd.Series]:
     )
     metrics["benchmark_type"] = "allocation"
     metrics.loc["Phase 19 current", "benchmark_type"] = "candidate"
-    factor_fitted_names = ["FF3 fitted", "FF5 fitted"]
-    for name in factor_fitted_names:
-        if name in metrics.index:
-            metrics.loc[name, "benchmark_type"] = "factor_fitted_explanatory"
     metrics["triple_display"] = metrics["triple"].map(lambda value: "PASS" if bool(value) else "FAIL")
-    for name in factor_fitted_names:
-        if name in metrics.index:
-            metrics.loc[name, "triple_display"] = "FIT"
     metrics["description"] = pd.Series(descriptions)
     return returns, metrics, pd.Series(descriptions, name="description")
 
@@ -231,8 +200,6 @@ def plot_methodology_target_region(returns: pd.DataFrame, metrics: pd.DataFrame,
     plt.style.use("seaborn-v0_8-whitegrid")
     order = [
         "Phase 19 current",
-        "FF3 fitted",
-        "FF5 fitted",
         "60/40 SPY/IEF",
         "Equal Weight 13",
         "Inverse Vol 13",
@@ -244,8 +211,6 @@ def plot_methodology_target_region(returns: pd.DataFrame, metrics: pd.DataFrame,
     order = [name for name in order if name in returns.columns]
     colors = {
         "Phase 19 current": "#b11226",
-        "FF3 fitted": "#f97316",
-        "FF5 fitted": "#7c3aed",
         "60/40 SPY/IEF": "#2563eb",
         "Equal Weight 13": "#8b5cf6",
         "Inverse Vol 13": "#059669",
@@ -254,18 +219,16 @@ def plot_methodology_target_region(returns: pd.DataFrame, metrics: pd.DataFrame,
         "Permanent Portfolio": "#d97706",
         "All Weather Simple": "#0891b2",
     }
-    factor_markers = {"FF3 fitted": "X", "FF5 fitted": "D"}
 
     fig, axes = plt.subplots(2, 2, figsize=(15, 10), gridspec_kw={"height_ratios": [1.18, 1.0]})
     ax_cum, ax_ret_mdd, ax_sharpe_mdd, ax_table = axes.flatten()
 
     wealth = (1.0 + returns[order]).cumprod()
-    factor_fitted_names = {"FF3 fitted", "FF5 fitted"}
     for name in order:
-        lw = 3.3 if name == "Phase 19 current" else 2.7 if name in factor_fitted_names else 1.7
-        alpha = 1.0 if name == "Phase 19 current" else 0.92 if name in factor_fitted_names else 0.72
-        zorder = 6 if name == "Phase 19 current" else 5 if name in factor_fitted_names else 2
-        linestyle = "--" if name in factor_fitted_names else "-"
+        lw = 3.2 if name == "Phase 19 current" else 1.8
+        alpha = 1.0 if name == "Phase 19 current" else 0.78
+        zorder = 5 if name == "Phase 19 current" else 2
+        linestyle = "-"
         ax_cum.plot(wealth.index, wealth[name], label=name, color=colors.get(name), lw=lw, alpha=alpha, zorder=zorder, linestyle=linestyle)
     ax_cum.set_title("Cumulative Growth", fontsize=13, fontweight="bold")
     ax_cum.set_ylabel("Wealth")
@@ -283,12 +246,10 @@ def plot_methodology_target_region(returns: pd.DataFrame, metrics: pd.DataFrame,
     ax_ret_mdd.axhline(0.10, color="#b11226", linestyle="--", lw=1.0)
     for name in order:
         row = metrics.loc[name]
-        size = 145 if name == "Phase 19 current" else 120 if name in factor_fitted_names else 80
-        edge = "black" if name == "Phase 19 current" else "#111827" if name in factor_fitted_names else "white"
-        marker = factor_markers.get(name, "o")
-        zorder = 6 if name in {"Phase 19 current", *factor_fitted_names} else 4
-        ax_ret_mdd.scatter(row["mdd"], row["annual_return"], s=size, color=colors.get(name), edgecolor=edge, linewidth=1.2, zorder=zorder, marker=marker)
-        offset = (-3, 24) if name == "FF3 fitted" else (10, -31) if name == "FF5 fitted" else (5, -14) if name == "Phase 19 current" else (5, 4)
+        size = 145 if name == "Phase 19 current" else 80
+        edge = "black" if name == "Phase 19 current" else "white"
+        ax_ret_mdd.scatter(row["mdd"], row["annual_return"], s=size, color=colors.get(name), edgecolor=edge, linewidth=1.0, zorder=4)
+        offset = (5, -14) if name == "Phase 19 current" else (5, 4)
         ax_ret_mdd.annotate(name, (row["mdd"], row["annual_return"]), xytext=offset, textcoords="offset points", fontsize=8)
     ax_ret_mdd.set_xlim(x_min, x_max)
     ax_ret_mdd.set_ylim(y_min_return, y_max_return)
@@ -303,13 +264,10 @@ def plot_methodology_target_region(returns: pd.DataFrame, metrics: pd.DataFrame,
     ax_sharpe_mdd.axhline(1.0, color="#b11226", linestyle="--", lw=1.0)
     for name in order:
         row = metrics.loc[name]
-        size = 145 if name == "Phase 19 current" else 120 if name in factor_fitted_names else 80
-        edge = "black" if name == "Phase 19 current" else "#111827" if name in factor_fitted_names else "white"
-        marker = factor_markers.get(name, "o")
-        zorder = 6 if name in {"Phase 19 current", *factor_fitted_names} else 4
-        ax_sharpe_mdd.scatter(row["mdd"], row["sharpe"], s=size, color=colors.get(name), edgecolor=edge, linewidth=1.2, zorder=zorder, marker=marker)
-        offset = (7, 9) if name == "FF3 fitted" else (7, -17) if name == "FF5 fitted" else (5, 4)
-        ax_sharpe_mdd.annotate(name, (row["mdd"], row["sharpe"]), xytext=offset, textcoords="offset points", fontsize=8)
+        size = 145 if name == "Phase 19 current" else 80
+        edge = "black" if name == "Phase 19 current" else "white"
+        ax_sharpe_mdd.scatter(row["mdd"], row["sharpe"], s=size, color=colors.get(name), edgecolor=edge, linewidth=1.0, zorder=4)
+        ax_sharpe_mdd.annotate(name, (row["mdd"], row["sharpe"]), xytext=(5, 4), textcoords="offset points", fontsize=8)
     ax_sharpe_mdd.set_xlim(x_min, x_max)
     ax_sharpe_mdd.set_ylim(y_min_sharpe, y_max_sharpe)
     ax_sharpe_mdd.set_title("Sharpe vs MDD Target Region", fontsize=13, fontweight="bold")
@@ -331,15 +289,15 @@ def plot_methodology_target_region(returns: pd.DataFrame, metrics: pd.DataFrame,
         rowLoc="center",
     )
     table.auto_set_font_size(False)
-    table.set_fontsize(8.0)
-    table.scale(1.0, 1.25)
+    table.set_fontsize(8.5)
+    table.scale(1.0, 1.35)
     ax_table.set_title("Target Summary", fontsize=13, fontweight="bold")
 
-    fig.suptitle("Phase 19 vs Traditional Methodology Benchmarks", fontsize=15, fontweight="bold", y=0.985)
+    fig.suptitle("Phase 19 vs Traditional Allocation Methodologies", fontsize=15, fontweight="bold", y=0.985)
     fig.text(
         0.5,
         0.955,
-        "Same monthly OOS period; allocation benchmarks include 10 bps rebalance costs; FF3/FF5 are ex-post fitted",
+        "Same monthly OOS period; traditional methodology benchmarks include 10 bps rebalance costs",
         ha="center",
         va="top",
         fontsize=10,
@@ -578,9 +536,8 @@ def main() -> None:
     methodology_returns.to_csv(OUT_DIR / "methodology_benchmark_returns.csv", index_label="Date")
     methodology_metrics.to_csv(OUT_DIR / "methodology_benchmark_metrics.csv", index_label="strategy")
     descriptions.to_csv(OUT_DIR / "methodology_benchmark_descriptions.csv", index_label="strategy")
-    for stem in METHODOLOGY_FIGURE_STEMS:
-        plot_methodology_target_region(methodology_returns, methodology_metrics, OUT_DIR / f"{stem}.png")
-        plot_methodology_target_region(methodology_returns, methodology_metrics, OUT_DIR / f"{stem}.pdf")
+    plot_methodology_target_region(methodology_returns, methodology_metrics, OUT_DIR / "methodology_target_region.png")
+    plot_methodology_target_region(methodology_returns, methodology_metrics, OUT_DIR / "methodology_target_region.pdf")
 
     phase19_returns = methodology_returns["Phase 19 current"]
     factor_summary, factor_coefficients, factor_aligned = run_factor_regressions(phase19_returns)
