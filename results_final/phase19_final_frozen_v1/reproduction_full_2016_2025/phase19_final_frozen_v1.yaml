@@ -1,0 +1,138 @@
+name: PHASE19_FINAL_FROZEN_V1
+source_label: PHASE19_STRUCT_15_srb_off_expert_slower_reentry
+source_result_dir: results_runpod\phase19_structural_v2_current_upstream_local_v1
+upstream_dir: results_runpod\phase17\step1
+asset_universe: 13_assets
+trade_cost_bps: 10.0
+cost_stress_bps: 20.0
+period:
+  start: '2016-07-31'
+  end: '2025-12-31'
+regime:
+  source: pit_4state
+  decision_lag: t_minus_1_for_month_t
+  warmup_policy: neutral_fill_no_backfill
+  manifest:
+    pipeline: phase17_step1_base_expA
+    safe_variant: pit_decision_time_shifted_model_inputs
+    r6_label: R6_13_e2e_pit_shifted_safe
+    r7_label: R7_13_offline_ea_pit_shifted_safe
+    stored_files:
+      r6_returns: ExpA_R6_pit_shifted_returns.csv
+      r6_weights: ExpA_R6_pit_shifted_weights.csv
+      r7_returns: ExpA_R7_pit_shifted_returns.csv
+      r7_weights: ExpA_R7_pit_shifted_weights.csv
+    timing_notes:
+      model_and_kd_regime_alignment: Decision-time t-1 PIT regime rows are used for
+        month-t training and inference.
+      postprocessing_regime_alignment: Vol-target postprocessing still uses same-month
+        aligned regime rows because the postprocessor applies its own t-1 lag internally.
+      warmup_policy: Missing pre-start PIT rows are neutral-filled without future
+        backfill.
+weight_semantics: realized_average_executed_weights
+overlay_config:
+  mix:
+    base_mix: 0.5
+    high_mix: 0.65
+    high_threshold: 0.8
+    lookback: 3
+    mode: hard
+    tie_tol: 0.002
+  sleeve:
+    cash_bull: 0.0
+    cash_correction: 0.02
+    cash_crisis: 0.05
+    cash_sideways: 0.0
+    confidence_cash_relief: 0.0
+    sim_high: 0.92
+  s1:
+    allow_leverage: false
+    base_target_vol: 0.1
+    bull_scale: 1.2
+    correction_alpha: 0.5
+    crisis_scale: 0.7
+    gross_cap: 1.0
+    lookback: 3
+    max_leverage: 1.6
+  s3:
+    high: 1.3
+    low: 0.85
+    mode: hard
+    threshold: 0.82
+  srb: null
+  stop:
+    bull_hard_scale: 1.15
+    bull_soft_scale: 1.25
+    cost_floor_scale: 2.0
+    crisis_hard_scale: 0.75
+    crisis_soft_scale: 0.8
+    hard_cash: 0.0
+    hard_growth_frac: 0.25
+    hard_sl_thresh: -0.04
+    hard_transition_fraction: 0.85
+    max_switches_per_month: 2
+    min_stop_days: 2
+    monthly_turnover_budget: 0.0015
+    reentry_confirm_days: 3
+    reentry_cost_buffer_scale: 2.0
+    reentry_fraction: 0.85
+    reentry_mode: portfolio
+    reentry_thresh: 0.006
+    reentry_transition_fraction: 0.6
+    rmt_lookback_days: 63
+    rmt_min_reentry_scale: 0.55
+    rmt_reentry_scale_cap: 0.6
+    rmt_reentry_scale_floor: 0.42
+    sideways_hard_scale: 1.0
+    sideways_soft_scale: 1.0
+    soft_cash: 0.0
+    soft_growth_frac: 0.6
+    soft_sl_thresh: -0.022
+    soft_transition_fraction: 0.7
+    switch_cooldown_days: 4
+  expert:
+    crisis_boost: 0.48
+    crisis_cap: 0.58
+    crisis_floor: 0.16
+    damp_scale: 0.28
+    inflation_boost: 0.7
+    inflation_cap: 0.62
+    inflation_crisis_boost: 0.78
+    inflation_crisis_damp_scale: 0.34
+    inflation_crisis_switch: 0.55
+    inflation_floor: 0.18
+    lookback: 4
+    loss_floor: 0.025
+    recovery_boost: 0.14
+    recovery_cap: 0.55
+    recovery_floor: 0.2
+    stress_cap: 0.62
+    stress_floor: 0.28
+    trend_boost: 0.06
+    vol_cap: 1.35
+    vol_trigger: 1.0
+  tilt:
+    bull_sim_threshold: 0.8
+    bull_strength: 0.0
+    crisis_def_strength: 0.0
+expected_full_sample_metrics:
+  months: 114
+  sharpe: 1.1563761185424786
+  annual_return: 0.1208310100038388
+  annual_vol: 0.1044910977201231
+  mdd: -0.0905645169775834
+  triple: true
+  trade_cost_bps: 10.0
+  cost_stress_bps: 20.0
+  cost_stress_sharpe: 1.1133936299662046
+  cost_stress_return: 0.1163671922298114
+  cost_stress_mdd: -0.091493345970715
+  cost_stress_triple: true
+guardrails:
+  candidate_generation_allowed: false
+  ranking_allowed: false
+  config_mutation_allowed: false
+  selection_note: This is a structural same-OOS hypothesis search, not a final unbiased
+    estimate. Fresh upstream reproduction and selection-bias discussion remain required
+    for thesis claims.
+config_sha256: e6ee2728f02fcf2e7dc9a83fdfd20700533bc128743b169ef5208f04ecd9cb5c

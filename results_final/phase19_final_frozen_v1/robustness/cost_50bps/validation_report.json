@@ -1,0 +1,39 @@
+{
+  "config": "C:\\Users\\Jun\\Desktop\\Thesis\\Projects\\Decision-Aware-Tail-Risk-Optimization\\configs\\final\\phase19_final_frozen_v1.yaml",
+  "errors": [],
+  "expected_source_metric_diffs": {},
+  "metric_diffs": {
+    "annual_return": 1.8041124150158794e-16,
+    "annual_vol": 8.326672684688674e-17,
+    "mdd": 6.938893903907228e-17,
+    "sharpe": 9.992007221626409e-16
+  },
+  "metrics": {
+    "annual_return": 0.09992593572392362,
+    "annual_vol": 0.10558580876093127,
+    "calmar": 1.0599178824997653,
+    "end": "2025-12-31",
+    "label": "PHASE19_FINAL_FROZEN_V1",
+    "mdd": -0.0942770542641031,
+    "months": 114,
+    "positive_month_rate": 0.6666666666666666,
+    "return": 0.09992593572392362,
+    "sharpe": 0.9463955137207615,
+    "start": "2016-07-31",
+    "trade_cost_bps": 50.0,
+    "triple": false,
+    "vol": 0.10558580876093127
+  },
+  "recomputed_metrics": {
+    "annual_return": 0.09992593572392344,
+    "annual_vol": 0.10558580876093118,
+    "mdd": -0.09427705426410303,
+    "months": 114,
+    "positive_month_rate": 0.6666666666666666,
+    "sharpe": 0.9463955137207605,
+    "triple": false
+  },
+  "result_dir": "C:\\Users\\Jun\\Desktop\\Thesis\\Projects\\Decision-Aware-Tail-Risk-Optimization\\results_final\\phase19_final_frozen_v1\\robustness\\cost_50bps",
+  "status": "PASS",
+  "warnings": []
+}

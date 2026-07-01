@@ -1,0 +1,44 @@
+{
+  "config": "C:\\Users\\Jun\\Desktop\\Thesis\\Projects\\Decision-Aware-Tail-Risk-Optimization\\configs\\final\\phase19_final_frozen_v1.yaml",
+  "errors": [],
+  "expected_source_metric_diffs": {
+    "annual_return": 2.7755575615628914e-17,
+    "annual_vol": 4.163336342344337e-17,
+    "mdd": 6.938893903907228e-17,
+    "sharpe": 0.0
+  },
+  "metric_diffs": {
+    "annual_return": 1.8041124150158794e-16,
+    "annual_vol": 9.71445146547012e-17,
+    "mdd": 1.942890293094024e-16,
+    "sharpe": 6.661338147750939e-16
+  },
+  "metrics": {
+    "annual_return": 0.12083101000383883,
+    "annual_vol": 0.10449109772012315,
+    "calmar": 1.334198138921747,
+    "end": "2025-12-31",
+    "label": "PHASE19_FINAL_FROZEN_V1",
+    "mdd": -0.09056451697758347,
+    "months": 114,
+    "positive_month_rate": 0.6754385964912281,
+    "return": 0.12083101000383883,
+    "sharpe": 1.1563761185424786,
+    "start": "2016-07-31",
+    "trade_cost_bps": 10.0,
+    "triple": true,
+    "vol": 0.10449109772012315
+  },
+  "recomputed_metrics": {
+    "annual_return": 0.12083101000383865,
+    "annual_vol": 0.10449109772012305,
+    "mdd": -0.09056451697758328,
+    "months": 114,
+    "positive_month_rate": 0.6754385964912281,
+    "sharpe": 1.156376118542478,
+    "triple": true
+  },
+  "result_dir": "C:\\Users\\Jun\\Desktop\\Thesis\\Projects\\Decision-Aware-Tail-Risk-Optimization\\results_final\\phase19_final_frozen_v1\\reproduction_full_2016_2025",
+  "status": "PASS",
+  "warnings": []
+}

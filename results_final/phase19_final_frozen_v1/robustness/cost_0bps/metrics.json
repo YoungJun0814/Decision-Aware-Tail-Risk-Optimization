@@ -1,0 +1,16 @@
+{
+  "annual_return": 0.1275654097339233,
+  "annual_vol": 0.10344155270553128,
+  "calmar": 1.4231615985235504,
+  "end": "2025-12-31",
+  "label": "PHASE19_FINAL_FROZEN_V1",
+  "mdd": -0.0896352247462728,
+  "months": 114,
+  "positive_month_rate": 0.6842105263157895,
+  "return": 0.1275654097339233,
+  "sharpe": 1.2332124412040275,
+  "start": "2016-07-31",
+  "trade_cost_bps": 0.0,
+  "triple": true,
+  "vol": 0.10344155270553128
+}
