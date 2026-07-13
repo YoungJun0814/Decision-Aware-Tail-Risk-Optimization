@@ -1,0 +1,403 @@
+protocol:
+  id: track2_solo_v1
+  version: 1.0.1
+  registered_at: "2026-07-13T00:00:00+09:00"
+  status: development_registered
+  owner_count: 1
+  source_checkpoint:
+    branch: codex/phase19-final-freeze-validation
+    commit: 2ae3339
+    pushed: true
+  execution_branch: codex/track2-solo-performance
+  objective: >-
+    Beat traditional long-only portfolio methods on net CRRA certainty
+    equivalent under the same point-in-time data, execution clock, costs,
+    eligibility rules, and feasible set while respecting tail-risk guardrails.
+  active_plan: docs/track2_solo_performance_benchmark_plan_ko.md
+  correctness_contract: docs/track2_applied_validation_implementation_plan_ko.md
+
+scope:
+  primary_claim: method_superiority_under_common_constraints
+  main_domain_status: retrospective_only
+  confirmatory_domain_status: metadata_selected_returns_unaccessed
+  prospective_status: begins_after_winner_freeze
+  excluded_claims:
+    - untouched_oos_on_main_2016_2025
+    - universal_market_superiority
+    - theorem_or_risk_guarantee
+    - causal_economic_discovery
+
+mandate:
+  base_currency: USD
+  allocation_frequency: monthly
+  daily_layer: risk_governor_only
+  long_only: true
+  leverage_allowed: false
+  shorting_allowed: false
+  external_cash_flows: false
+  main_universe:
+    id: project_13_assets
+    assets:
+      - {ticker: SPY, group: equity, role: equity_core}
+      - {ticker: QQQ, group: equity, role: equity_growth}
+      - {ticker: XLV, group: equity, role: equity_defensive_health}
+      - {ticker: XLP, group: equity, role: equity_defensive_staples}
+      - {ticker: XLE, group: equity, role: equity_energy}
+      - {ticker: TLT, group: rates, role: rates_long}
+      - {ticker: IEF, group: rates, role: rates_intermediate}
+      - {ticker: GLD, group: real_assets, role: gold}
+      - {ticker: VNQ, group: real_assets, role: real_estate}
+      - {ticker: TIP, group: rates, role: inflation_linked_rates}
+      - {ticker: DBC, group: real_assets, role: broad_commodities}
+      - {ticker: ACWX, group: equity, role: equity_ex_us}
+      - {ticker: BIL, group: cash, role: cash}
+  constraints:
+    budget: 1.0
+    non_cash_asset_cap: 0.35
+    normal_cash_asset_cap: 0.35
+    derisk_cash_override_cap: 1.0
+    group_caps:
+      equity: 0.70
+      rates: 0.70
+      real_assets: 0.50
+      cash: 1.00
+    monthly_one_way_turnover_cap: 0.30
+    initial_deployment_turnover_cap_exempt: true
+    turnover_cap_development_sensitivity: [0.20, 0.50]
+    minimum_cash_weight: 0.0
+    tolerance:
+      budget_abs: 1.0e-8
+      weight_lower: 1.0e-9
+      weight_upper: 1.0e-8
+      group_upper: 1.0e-8
+      turnover_upper: 1.0e-8
+
+decision_clock:
+  timezone: America/New_York
+  signal_frequency: monthly
+  signal_cutoff: official_month_end_close
+  information_rule: timestamp_strictly_before_decision
+  decision_time: after_signal_cutoff_and_required_release_lags
+  execution_time: next_eligible_session_open
+  return_interval: execution_to_next_execution_total_return
+  daily_governor_execution: next_eligible_bar_after_trigger
+  forbidden:
+    - target_month_same_row_features
+    - full_sample_hmm_smoothed_states
+    - backward_fill
+    - implicit_feature_file_discovery
+    - target_to_target_turnover
+    - same_bar_trigger_and_fill_without_latency
+
+data_contract:
+  adjusted_total_return_required: true
+  immutable_raw_snapshot_required: true
+  source_version_required: true
+  source_query_required: true
+  sha256_required: true
+  missing_return_policy: reject_strategy_month_for_all_common_methods
+  missing_return_fill_value: null
+  eligibility:
+    minimum_causal_months: 36
+    tradable_at_decision: true
+    tradable_at_execution: true
+    valid_total_return: true
+    stale_price_allowed: false
+    unresolved_corporate_action_allowed: false
+  academic_risk_free:
+    primary: matched_monthly_verified_rf
+    investable_cash_substitute_allowed: false
+  investable_cash_return: cash_sleeve_total_return
+
+cost_contract:
+  research_model:
+    type: uniform_all_in_linear
+    one_way_turnover: "0.5 * sum(abs(w_post - w_pre_drifted))"
+    base_bps_per_100pct_one_way_turnover: 10.0
+    stress_bps: [0.0, 5.0, 10.0, 20.0, 50.0]
+    cost_fraction: "bps / 10000 * one_way_turnover"
+    initial_state: cash_sleeve_100pct
+    include_initial_transition_in_primary: true
+    initial_deployment_turnover_cap_exempt: true
+  practical_model:
+    type: asset_specific_spread_slippage_impact
+    reference_aum_usd: 1000000
+    capacity_aum_usd: [1000000, 10000000, 100000000]
+    add_research_cost_again: false
+  accounting:
+    pretrade_weights_are_drifted: true
+    exact_self_financing_required: true
+    optimizer_and_evaluator_share_cost_function: true
+
+primary_estimand:
+  utility: CRRA
+  gamma: 5.0
+  gamma_sensitivity: [2.0, 10.0]
+  pair: candidate_minus_A0_common
+  gross_wealth: "1 + monthly_net_return"
+  utility_formula: "(gross_wealth ** (1 - gamma) - 1) / (1 - gamma)"
+  null_hypothesis: "mean_paired_utility_difference <= 0"
+  alternative_hypothesis: "mean_paired_utility_difference > 0"
+  annual_ce_formula: "(1 + monthly_ce) ** 12 - 1"
+  nonpositive_gross_wealth_policy: mandate_failure_no_clipping
+
+risk_contract:
+  primary_tail_measure:
+    name: expected_shortfall
+    alpha: 0.95
+    horizon: 1_month
+  path_diagnostics:
+    - CDaR_95
+    - MDD
+    - time_under_water
+  noninferiority:
+    mdd_absolute_loss_margin: 0.02
+    es95_relative_loss_multiplier: 1.10
+    cdar95_relative_loss_multiplier: 1.10
+
+benchmark_contract:
+  primary: A0_common
+  common_rules:
+    same_assets: true
+    same_eligibility_mask: true
+    same_evaluation_months: true
+    same_execution_clock: true
+    same_cost_engine: true
+    same_constraints: true
+    governor_enabled: false
+  partial_rebalance_wrapper:
+    formula: "w_pre + rho * (w_target - w_pre)"
+    rho_grid: [0.25, 0.50, 1.00]
+    selection: inner_wfv_primary_utility
+    reselection_in_outer_or_confirmatory: false
+  mandatory_methods:
+    A0_common:
+      name: constrained_equal_weight
+      target: one_over_number_of_eligible_assets
+      native_variant_reported: true
+    A1:
+      name: inverse_volatility
+      lookback_months: 36
+      minimum_history_months: 36
+    A2:
+      name: ledoit_wolf_gmv
+      lookback_months: 60
+      minimum_history_months: 36
+    A3:
+      name: equal_risk_contribution
+      covariance: same_as_A2
+    A4:
+      name: hierarchical_risk_parity
+      lookback_months: 60
+      correlation_distance: "sqrt(0.5 * (1 - rho))"
+      linkage: single
+      native_variant_reported: true
+    A5:
+      name: shrinkage_mean_variance
+      covariance: ledoit_wolf
+      mean_rule_selection: inner_wfv_only
+    A6:
+      name: historical_mean_cvar
+      alpha: 0.95
+      scenario_source: causal_historical_scenarios
+  practical_references:
+    - B0_cash
+    - B1_core_equity_buy_hold
+    - B2_60_40
+    - B3_permanent_portfolio
+    - B4_simple_all_weather
+  challengers:
+    - C0_top3_12m_momentum
+    - C1_classical_bl_if_view_contract_valid
+    - C2_phase19_frozen_v1_main_only
+  reference_validation:
+    library: PyPortfolioOpt
+    version_must_be_pinned_before_S2: true
+    independent_erc_fixture_required: true
+
+model_ladder:
+  M0:
+    description: robust_shrinkage_optimizer
+    neural: false
+    black_litterman: false
+    regime: false
+  M1:
+    description: M0_plus_preregistered_calibrated_simple_signal
+    survives_if: outer_fold_net_utility_beats_M0
+  M2:
+    description: shared_asset_encoder_permutation_invariant_residual_model
+    ticker_embedding_allowed: false
+    fixed_asset_count_output_head_allowed: false
+    architecture_candidates: [small_GRU, small_Transformer]
+    survives_if: outer_fold_net_utility_and_calibration_beat_M1
+  M3:
+    description: optional_role_based_fixed_view_black_litterman_adapter
+    P: fixed_economic_role_views
+    Q: horizon_matched
+    Omega: rolling_oos_error
+    survives_if: paired_utility_beats_direct_forecast
+  M4:
+    description: optional_minimal_observable_risk_governor
+    states: [NORMAL, DERISK, RECOVERY, REENTRY]
+    survives_if: improves_two_path_risks_with_annual_ce_loss_at_most_0.005
+  regime_ladder:
+    - R0_no_regime
+    - R1_simple_volatility_trend
+    - R2_filtered_HMM_or_HSMM
+  forbidden_components:
+    - unrestricted_jointly_learned_P_Q_Omega
+    - full_sample_smoothed_regime
+    - candidate_only_common_governor
+    - silent_optimizer_fallback
+    - disconnected_macro_or_e2e_flags
+
+development_protocol:
+  method: nested_expanding_walk_forward
+  primary_selection_metric: net_CRRA_certainty_equivalent
+  random_seeds: [11, 29, 47]
+  structural_hypotheses_max: 12
+  variants_per_hypothesis_max: 3
+  primary_model_families_max: 2
+  neural_architectures_max: 2
+  experiment_registry: experiments/track2_solo_registry.jsonl
+  failure_results_must_be_retained: true
+  simpler_model_wins_ties: true
+
+structural_hypotheses:
+  H01: shrinkage_covariance_beats_raw_covariance
+  H02: simple_momentum_mean_improves_M0
+  H03: neural_residual_improves_M1
+  H04: fixed_view_BL_improves_direct_forecast
+  H05: simple_regime_improves_no_regime
+  H06: filtered_HMM_improves_simple_regime
+  H07: ES_optimizer_improves_GMV_or_ERC
+  H08: cost_penalty_improves_net_utility
+  H09: concentration_cap_improves_robustness
+  H10: minimal_governor_improves_path_risk
+  H11: scenario_calibration_improves_ES_violations
+  H12: simplification_removes_dominated_components
+
+confirmatory_protocol:
+  main_domain:
+    status: retrospective_only
+    period: ["2016-07-31", "2025-12-31"]
+    untouched_oos_claim_allowed: false
+  external_domain:
+    id: international_cross_asset_13_v1
+    status: metadata_selected_returns_unaccessed
+    selection_basis: metadata_and_role_only
+    base_currency: USD
+    return_convention: unhedged_USD_total_return
+    return_provider: yahoo_adjusted_ohlcv_actions_frozen_snapshot
+    returns_download_allowed_before_winner_freeze: false
+    first_access_log: null
+    first_access_requires:
+      - frozen_winner_commit
+      - frozen_environment_lock
+      - validated_download_query
+      - protocol_hash_recorded
+    disjoint_tickers_from_main: true
+    clone_only_domain_allowed: false
+    minimum_distinct_market_regions: 2
+    preferred_evaluation_months_after_warmup: 120
+    hard_minimum_evaluation_months_after_warmup: 60
+    on_hard_minimum_failure: mark_confirmatory_incomplete
+    performance_based_replacement_allowed: false
+    replacement_instruments: []
+    assets:
+      - {ticker: VEA, group: equity, role: equity_core, region: developed_ex_us}
+      - {ticker: EEM, group: equity, role: equity_emerging, region: emerging_markets}
+      - {ticker: EWJ, group: equity, role: equity_japan, region: japan}
+      - {ticker: EWG, group: equity, role: equity_germany, region: germany}
+      - {ticker: EWU, group: equity, role: equity_united_kingdom, region: united_kingdom}
+      - {ticker: EWA, group: equity, role: equity_australia, region: australia}
+      - {ticker: BWX, group: rates, role: rates_intermediate, region: global_ex_us}
+      - {ticker: WIP, group: rates, role: inflation_linked_rates, region: global_ex_us}
+      - {ticker: EMB, group: rates, role: emerging_sovereign_debt, region: emerging_markets}
+      - {ticker: RWX, group: real_assets, role: real_estate, region: global_ex_us}
+      - {ticker: IAU, group: real_assets, role: gold, region: global}
+      - {ticker: GSG, group: real_assets, role: broad_commodities, region: global}
+      - {ticker: SHV, group: cash, role: cash, region: united_states}
+    practical_role_mapping:
+      cash: SHV
+      equity_core: VEA
+      rates_intermediate: BWX
+      rates_long_proxy: BWX
+      gold: IAU
+      broad_commodities: GSG
+      real_estate: RWX
+    rolling_refit_allowed: true
+    algorithm_or_hyperparameter_change_after_access_allowed: false
+    evaluations_per_protocol_version: 1
+  prospective:
+    begins_after_winner_freeze: true
+    minimum_shadow_months: 12
+    short_shadow_proves_superiority: false
+
+inference:
+  confirmatory_sample: external_domain_common_months_only
+  main_and_external_pooling_allowed: false
+  primary_bootstrap:
+    type: stationary
+    expected_block_months: 12
+    sensitivity_block_months: [6, 24]
+  primary_test_level: 0.05
+  simultaneous_familywise_level: 0.05
+  model_confidence_set_level: 0.90
+  methods:
+    - paired_utility_stationary_bootstrap
+    - HAC_sensitivity
+    - SPA_or_reality_check
+    - Romano_Wolf_stepwise
+    - model_confidence_set
+    - Ledoit_Wolf_Sharpe_difference_secondary
+    - deflated_Sharpe_secondary
+  pbo_only_when_valid_block_partition_exists: true
+
+success_criteria:
+  minimum:
+    - all_PIT_cost_solver_manifest_tests_pass
+    - external_mean_utility_difference_positive
+    - annual_CRRA_CE_gain_vs_A0_at_least_0.005
+    - mandatory_panel_Pareto_frontier
+    - MDD_ES_CDAR_noninferiority
+    - all_constraints_satisfied
+    - utility_direction_positive_at_20bps
+    - unresolved_optimizer_failures_zero
+  strong:
+    - all_minimum_criteria
+    - external_mandatory_panel_net_CE_rank_1
+    - excess_Sharpe_gain_vs_A0_at_least_0.10
+    - included_in_MCS_best_set
+    - multiple_comparison_aware_inference_supports_advantage
+    - Pareto_frontier_at_20bps
+  absolute_secondary:
+    net_CAGR_minimum: 0.10
+    academic_RF_excess_Sharpe_minimum: 1.0
+    MDD_floor: -0.12
+    each_non_cash_asset_cap: 0.35
+
+governance:
+  locked_before_confirmatory_access:
+    - mandate
+    - decision_clock
+    - data_contract
+    - cost_contract
+    - primary_estimand
+    - risk_contract
+    - benchmark_contract
+    - winning_model_and_training_rule
+    - external_domain_assets
+    - inference
+    - success_criteria
+  mutation_requires_new_protocol_version: true
+  confirmatory_failure_reuse_allowed: false
+  official_run_requires_tracked_allowlist_only: true
+  tracked_allowlist_roots:
+    - configs/track2
+    - src/track2
+    - tests/track2
+    - scripts/track2_
+    - artifacts/track2
+    - experiments/track2_solo_registry.jsonl
+  legacy_code_status: adapter_or_retrospective_only

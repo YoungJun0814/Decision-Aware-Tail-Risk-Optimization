@@ -1,0 +1,111 @@
+{
+  "schema_version": "1.0.0",
+  "artifact_id": "phase19_frozen_v1_retrospective_incumbent",
+  "generated_at": "2026-07-13T00:00:00+09:00",
+  "status": "retrospective_only",
+  "source_checkpoint": {
+    "branch": "codex/phase19-final-freeze-validation",
+    "commit": "2ae3339",
+    "pushed": true
+  },
+  "claim_limits": {
+    "untouched_oos": false,
+    "confirmatory": false,
+    "standard_excess_sharpe": false,
+    "selection_history_known": true,
+    "notes": [
+      "The 2016-2025 history was used repeatedly during development.",
+      "The stored Sharpe field assumes a zero risk-free rate.",
+      "Track 2 must recompute turnover, costs, concentration, and standard excess Sharpe."
+    ]
+  },
+  "frozen_metrics": {
+    "start": "2016-07-31",
+    "end": "2025-12-31",
+    "months": 114,
+    "annual_return": 0.12083101000383883,
+    "annual_volatility": 0.10449109772012315,
+    "legacy_zero_rate_sharpe_like": 1.1563761185424786,
+    "maximum_drawdown": -0.09056451697758347,
+    "trade_cost_bps": 10.0
+  },
+  "validation": {
+    "stored_status": "PASS",
+    "stored_errors": [],
+    "maximum_absolute_metric_diff": 6.661338147750939e-16
+  },
+  "files": [
+    {
+      "path": "configs/final/phase19_final_frozen_v1.yaml",
+      "sha256": "debbed8f82848148892fc99778c602b7189c8fcc64ea9f0094db46e91e9bc1a9",
+      "bytes": 4055,
+      "role": "frozen_config"
+    },
+    {
+      "path": "docs/phase19_final_frozen_v1_report.md",
+      "sha256": "57ab82fe32ec8777a61dd4d934fd36fcfa6859c5aa8bc5ff78be76574994b667",
+      "bytes": 5699,
+      "role": "frozen_report"
+    },
+    {
+      "path": "scripts/evaluate_phase19_frozen.py",
+      "sha256": "315baeaa1183e4476533131a882c9f2b6c861ed9ffcd06f06dac9f7aa520e9c9",
+      "bytes": 8038,
+      "role": "evaluation_source"
+    },
+    {
+      "path": "scripts/validate_phase19_frozen_outputs.py",
+      "sha256": "b1fa58390f2a20aa7b663c653bc4dc030589d61a75f7fb1f5371a2fd4039ce08",
+      "bytes": 8586,
+      "role": "validation_source"
+    },
+    {
+      "path": "results_final/phase19_final_frozen_v1/reproduction_full_2016_2025/manifest.json",
+      "sha256": "3046052e67bad53df3ca0643a28e9b16c6da0b3632bd1d82535c15f7ec16ef53",
+      "bytes": 52211,
+      "role": "legacy_run_manifest"
+    },
+    {
+      "path": "results_final/phase19_final_frozen_v1/reproduction_full_2016_2025/metrics.json",
+      "sha256": "4e25f1392ce9cdd9ce56092104abecbcfbecb33da1ab6e6972f027f803adff65",
+      "bytes": 429,
+      "role": "metrics"
+    },
+    {
+      "path": "results_final/phase19_final_frozen_v1/reproduction_full_2016_2025/returns.csv",
+      "sha256": "7ada06220df8139fa515fd2e199bc595a7ff37f9898cb58c9a926e26a206481c",
+      "bytes": 3771,
+      "role": "portfolio_returns"
+    },
+    {
+      "path": "results_final/phase19_final_frozen_v1/reproduction_full_2016_2025/weights.csv",
+      "sha256": "e299eda53044955b2f5049d135af1e9110d0b4721bdcbc735c401ad346dd6536",
+      "bytes": 29008,
+      "role": "portfolio_weights"
+    },
+    {
+      "path": "results_final/phase19_final_frozen_v1/reproduction_full_2016_2025/diagnostics.csv",
+      "sha256": "13b8599dfd1e0775e0ff67b956a7de6d661685a90191fc0ebcf052c6c5e0f9aa",
+      "bytes": 152239,
+      "role": "diagnostics"
+    },
+    {
+      "path": "results_final/phase19_final_frozen_v1/reproduction_full_2016_2025/validation_report.json",
+      "sha256": "dd369ab3501af54851d5efe6ef300f51e2917cd8a98896a97085c9e284b2730c",
+      "bytes": 1463,
+      "role": "validation_report"
+    },
+    {
+      "path": "results_final/phase19_final_frozen_v1/robustness/cost_sensitivity.csv",
+      "sha256": "71189d65da8ff9bed85899548bd3e4f7f908f69a93ef77f95f31ecc2776f957e",
+      "bytes": 651,
+      "role": "cost_sensitivity"
+    },
+    {
+      "path": "results_final/phase19_final_frozen_v1/robustness/bootstrap_metrics.csv",
+      "sha256": "2211643d1dbf0e4307c645a0531c1abc24b549191221b5603b57531adda4210e",
+      "bytes": 1705,
+      "role": "retrospective_bootstrap"
+    }
+  ]
+}

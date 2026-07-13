@@ -1,0 +1,15 @@
+{"record_type":"registry","protocol_id":"track2_solo_v1","version":"1.0.1","created_at":"2026-07-13T00:00:00+09:00","status":"open_development","primary_metric":"net_CRRA_certainty_equivalent","primary_benchmark":"A0_common","structural_hypotheses_max":12,"variants_per_hypothesis_max":3,"locked_domain_evaluations_per_version":1}
+{"record_type":"protocol_amendment","id":"P001","version":"1.0.1","created_at":"2026-07-13T00:00:00+09:00","reason":"Cash 100% initial state, 35% normal cash cap, and 30% turnover cap are infeasible when applied simultaneously at first deployment.","change":"Initial deployment pays cost but is exempt from the turnover cap; the cap starts at the second rebalance.","confirmatory_returns_accessed":false}
+{"record_type":"incumbent","id":"PHASE19_FINAL_FROZEN_V1","status":"retrospective_only","source_commit":"2ae3339","period_start":"2016-07-31","period_end":"2025-12-31","selection_contaminated":true,"official_track2_candidate":false}
+{"record_type":"hypothesis","id":"H01","description":"Shrinkage covariance beats raw covariance","status":"registered","variants_used":0,"maximum_variants":3}
+{"record_type":"hypothesis","id":"H02","description":"Simple momentum mean improves M0","status":"registered","variants_used":0,"maximum_variants":3}
+{"record_type":"hypothesis","id":"H03","description":"A neural residual improves M1","status":"registered","variants_used":0,"maximum_variants":3}
+{"record_type":"hypothesis","id":"H04","description":"A role-based fixed-view BL adapter improves the direct forecast","status":"registered","variants_used":0,"maximum_variants":3}
+{"record_type":"hypothesis","id":"H05","description":"A simple observable regime improves no-regime allocation","status":"registered","variants_used":0,"maximum_variants":3}
+{"record_type":"hypothesis","id":"H06","description":"A filtered HMM or HSMM improves the simple regime","status":"registered","variants_used":0,"maximum_variants":3}
+{"record_type":"hypothesis","id":"H07","description":"An ES optimizer improves GMV or ERC","status":"registered","variants_used":0,"maximum_variants":3}
+{"record_type":"hypothesis","id":"H08","description":"An explicit cost penalty improves net utility","status":"registered","variants_used":0,"maximum_variants":3}
+{"record_type":"hypothesis","id":"H09","description":"A concentration cap improves robustness","status":"registered","variants_used":0,"maximum_variants":3}
+{"record_type":"hypothesis","id":"H10","description":"A minimal observable governor improves path risk","status":"registered","variants_used":0,"maximum_variants":3}
+{"record_type":"hypothesis","id":"H11","description":"Scenario calibration improves ES violation behavior","status":"registered","variants_used":0,"maximum_variants":3}
+{"record_type":"hypothesis","id":"H12","description":"Simplification removes dominated components","status":"registered","variants_used":0,"maximum_variants":3}

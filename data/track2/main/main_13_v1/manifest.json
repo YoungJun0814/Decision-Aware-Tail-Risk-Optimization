@@ -1,0 +1,80 @@
+{
+  "assets": [
+    "SPY",
+    "QQQ",
+    "XLV",
+    "XLP",
+    "XLE",
+    "TLT",
+    "IEF",
+    "GLD",
+    "VNQ",
+    "TIP",
+    "DBC",
+    "ACWX",
+    "BIL"
+  ],
+  "domain": "main_retrospective",
+  "end_period": "2025-12",
+  "files": [
+    {
+      "bytes": 6646,
+      "path": "execution_calendar.csv",
+      "sha256": "88ff97d5b24e3760a74ec7a9abf07223e367af6360ada7b8fc39ff44d7dbbd45"
+    },
+    {
+      "bytes": 61556,
+      "path": "fill_to_next_fill_total_returns.csv",
+      "sha256": "48d86d8bb6476b46eae308d05becd6194b82b18ab5efdf0a61a107e434481569"
+    },
+    {
+      "bytes": 54364,
+      "path": "monthly_first_common_adjusted_open.csv",
+      "sha256": "b2abb1990394f86e0163af17ee63ef06298fd1e221c2a531c0d9fa571d25a1b9"
+    },
+    {
+      "bytes": 1549120,
+      "path": "raw_yfinance_daily.csv.gz",
+      "sha256": "cf942f257e25ed551e373f53aabb291a8ff82345e5a4844c87a1cf957195a37d"
+    }
+  ],
+  "official_external_evidence": false,
+  "protocol_id": "track2_solo_v1",
+  "protocol_version": "1.0.1",
+  "provider": "Yahoo Finance via yfinance",
+  "provider_version": "0.2.66",
+  "query": {
+    "actions": true,
+    "auto_adjust": false,
+    "end_exclusive": "2026-02-01",
+    "interval": "1d",
+    "keepna": true,
+    "repair": false,
+    "start": "2007-01-01",
+    "threads": false,
+    "tickers": [
+      "SPY",
+      "QQQ",
+      "XLV",
+      "XLP",
+      "XLE",
+      "TLT",
+      "IEF",
+      "GLD",
+      "VNQ",
+      "TIP",
+      "DBC",
+      "ACWX",
+      "BIL"
+    ]
+  },
+  "retrieved_at": "2026-07-13T01:48:34.057690+00:00",
+  "return_semantics": {
+    "adjusted_open": "Open * AdjClose / Close",
+    "holding_return": "next_month_first_common_adjusted_open / current - 1",
+    "missing_policy": "drop a daily row unless every ticker has adjusted open; never zero-fill"
+  },
+  "rows": 213,
+  "schema_version": "1.0.0",
+  "start_period": "2008-04"
+}

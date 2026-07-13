@@ -1,0 +1,71 @@
+{
+  "config_sha256": "bb6b601cc5d90f9fed0769ebc6e6478197778dd9e2d24ee9d67b0edc86894b68",
+  "files": [
+    {
+      "bytes": 41970,
+      "path": "constraint_residuals.csv",
+      "sha256": "de68115f752ce7616a10f4a5e784072cd1daeb068323c6482a3b2869877622c3"
+    },
+    {
+      "bytes": 176003,
+      "path": "evaluation_trace.csv",
+      "sha256": "780cc0f312b3b61b27f7b78a3fd23a94934dbcc427f31e237b53dceccf42fe3f"
+    },
+    {
+      "bytes": 1912,
+      "path": "metrics.csv",
+      "sha256": "dc19ed4cf8c9ed3cced51db9372b1aef87ae0da0f1344e9cf83e80e34aa6e70b"
+    },
+    {
+      "bytes": 18253,
+      "path": "net_returns.csv",
+      "sha256": "22435d717ab4ddba835d60e59adfa69b6cc1c53aaeb42fdeb851f1d3601ace7c"
+    },
+    {
+      "bytes": 385288,
+      "path": "pre_trade_weights.csv",
+      "sha256": "11233f2479f8a8e557b68d2dddabc70286a3753f64eaad2ae7e1ab49aaa07e96"
+    },
+    {
+      "bytes": 395382,
+      "path": "raw_weights.csv",
+      "sha256": "8489ba94642361c8cf18a756e47e5771262835bd7add3aaef7d7ee3671dcdf5d"
+    },
+    {
+      "bytes": 182276,
+      "path": "target_diagnostics.csv",
+      "sha256": "e0b8b1243b4908a235d1f00ffac553489ecd088ebf610f5f8c33eedde7ebda3c"
+    },
+    {
+      "bytes": 386809,
+      "path": "weights.csv",
+      "sha256": "c059981e63741aee67b6f60b4381e7450f0f362ea509182d448f0c7a9287cdc2"
+    }
+  ],
+  "main_snapshot_manifest_sha256": "8fe79b92aa3f7ce999c88beff7f00c8b0287aab64ba078b3134ffef8bd28c51f",
+  "methods": [
+    "A0_common",
+    "A1",
+    "A2",
+    "A3",
+    "A4",
+    "A5",
+    "A6"
+  ],
+  "official_superiority_claim": false,
+  "provider": "Track 2 mandatory benchmark engine",
+  "provider_version": "solo_v1.0.1",
+  "query": {
+    "cost_bps": 10.0,
+    "evaluation_end": "2025-12",
+    "evaluation_start": "2016-07",
+    "rho": 1.0,
+    "turnover_cap": 0.3
+  },
+  "retrieved_at": "2026-07-13T01:59:48.774852+00:00",
+  "rf_snapshot_manifest_sha256": "0c359695404ee83483901d50885ba818480e153200051f5c537405e6be891dd5",
+  "rho_selected_by_inner_wfv": false,
+  "rows": 114,
+  "schema_version": "1.0.0",
+  "status": "development_diagnostic_not_locked"
+}

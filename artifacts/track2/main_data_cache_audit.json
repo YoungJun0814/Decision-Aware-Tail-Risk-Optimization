@@ -1,0 +1,67 @@
+{
+  "bytes": 64334,
+  "end": "2026-01-31",
+  "expected_assets": [
+    "SPY",
+    "QQQ",
+    "XLV",
+    "XLP",
+    "XLE",
+    "TLT",
+    "IEF",
+    "GLD",
+    "VNQ",
+    "TIP",
+    "DBC",
+    "ACWX",
+    "BIL"
+  ],
+  "failure_reasons": [
+    "universe_mismatch",
+    "missing_provenance_manifest"
+  ],
+  "input_path": "data/cache/asset_monthly_returns_13.csv",
+  "missing_assets": [
+    "ACWX"
+  ],
+  "missing_values_by_asset": {
+    "BIL": 4,
+    "DBC": 0,
+    "GLD": 0,
+    "IEF": 0,
+    "QQQ": 0,
+    "SPY": 0,
+    "TIP": 0,
+    "TLT": 0,
+    "VEU": 2,
+    "VNQ": 0,
+    "XLE": 0,
+    "XLP": 0,
+    "XLV": 0
+  },
+  "observed_assets": [
+    "BIL",
+    "DBC",
+    "GLD",
+    "IEF",
+    "QQQ",
+    "SPY",
+    "TIP",
+    "TLT",
+    "VEU",
+    "VNQ",
+    "XLE",
+    "XLP",
+    "XLV"
+  ],
+  "official_track2_input": false,
+  "provenance_manifest": "data/cache/asset_monthly_returns_13.manifest.json",
+  "rows": 228,
+  "schema_version": "1.0.0",
+  "sha256": "2411e2581d62647ac0d56ce7f28b0bd1b49e9119df1b882be2c6cd2a6524d236",
+  "start": "2007-02-28",
+  "status": "FAIL",
+  "unexpected_assets": [
+    "VEU"
+  ]
+}

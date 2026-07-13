@@ -370,7 +370,7 @@ c = 10 / 10000
 research_cost_t / NAV_pre,t = c * TO_t
 ```
 
-즉 `c`는 포트폴리오 100%를 한 방향으로 교체하는 one-way turnover 100%당 all-in 비용이다. Per-leg spread/slippage를 입력으로 받는 practical engine은 `gross_notional = sum_i |q_i|`에서 각 leg 비용을 계산하며 위 research coefficient를 다시 더하지 않는다. 최초 NAV는 해당 도메인의 cash-sleeve instrument 100%에서 시작해 첫 target으로 이동하는 ordinary rebalance로 처리하고, 최초 전환비용 포함/제외를 모두 표시하되 primary에는 포함한다.
+즉 `c`는 포트폴리오 100%를 한 방향으로 교체하는 one-way turnover 100%당 all-in 비용이다. Per-leg spread/slippage를 입력으로 받는 practical engine은 `gross_notional = sum_i |q_i|`에서 각 leg 비용을 계산하며 위 research coefficient를 다시 더하지 않는다. 최초 NAV는 해당 도메인의 cash-sleeve instrument 100%에서 시작해 첫 target으로 이동하며 최초 전환비용 포함/제외를 모두 표시하되 primary에는 포함한다. 다만 cash 100% 시작, normal cash cap 35%, turnover cap 30%를 첫 거래에 동시에 적용하면 infeasible하므로 최초 deployment만 turnover cap에서 제외하고 두 번째 리밸런싱부터 cap을 적용한다.
 
 모든 동적 method는 `history.index < decision_period`만 사용한다.
 

@@ -1,0 +1,34 @@
+{
+  "domain": "academic_risk_free",
+  "end_period": "2025-12",
+  "files": [
+    {
+      "bytes": 11888,
+      "path": "F-F_Research_Data_5_Factors_2x3_CSV.zip",
+      "sha256": "ddc0280b2bb8ca6c4c6ea5b68923a5549c37259bde468202108c11e812bd4241"
+    },
+    {
+      "bytes": 4209,
+      "path": "academic_rf_aligned.csv",
+      "sha256": "852aab226dcca0c8382d23dce7735e3909eecd38837925d67f2f481e038373e2"
+    },
+    {
+      "bytes": 91590,
+      "path": "monthly_factors.csv",
+      "sha256": "93427e0b99b766dc524a8215174a530e892fb4c58fde2acf14ab51d0b6eaead8"
+    }
+  ],
+  "investable_cash_proxy": false,
+  "main_snapshot_manifest_sha256": "8fe79b92aa3f7ce999c88beff7f00c8b0287aab64ba078b3134ffef8bd28c51f",
+  "provider": "Kenneth R. French Data Library",
+  "provider_version": "Wed, 01 Jul 2026 15:56:47 GMT",
+  "query": {
+    "dataset": "F-F_Research_Data_5_Factors_2x3",
+    "frequency": "monthly",
+    "url": "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/F-F_Research_Data_5_Factors_2x3_CSV.zip"
+  },
+  "retrieved_at": "2026-07-13T01:50:59.145423+00:00",
+  "rows": 213,
+  "schema_version": "1.0.0",
+  "start_period": "2008-04"
+}

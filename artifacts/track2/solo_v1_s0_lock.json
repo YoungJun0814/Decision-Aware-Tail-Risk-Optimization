@@ -1,0 +1,38 @@
+{
+  "schema_version": "1.0.0",
+  "protocol_id": "track2_solo_v1",
+  "protocol_version": "1.0.1",
+  "stage": "S0",
+  "locked_at": "2026-07-13T00:00:00+09:00",
+  "source_checkpoint": "2ae3339",
+  "execution_branch": "codex/track2-solo-performance",
+  "external_returns_accessed": false,
+  "validation_status": "PASS",
+  "files": [
+    {
+      "path": "configs/track2/solo_v1_preregistration.yaml",
+      "sha256": "bb6b601cc5d90f9fed0769ebc6e6478197778dd9e2d24ee9d67b0edc86894b68",
+      "bytes": 13918
+    },
+    {
+      "path": "experiments/track2_solo_registry.jsonl",
+      "sha256": "33944a73d74059b2fcc15145d88ead4d8faac7c02c89d8bde85b993c1fd3366a",
+      "bytes": 2916
+    },
+    {
+      "path": "artifacts/track2/phase19_frozen_v1_complete_manifest.json",
+      "sha256": "788169cb78f059f20b4dd1844e873444e4ba120f35093e470468c4b6e6311f9a",
+      "bytes": 3972
+    },
+    {
+      "path": "docs/track2_solo_workspace_inventory.md",
+      "sha256": "15988653ce144954fbfd920c5a95ac074ae4543223fb84c2f9903057d8fb0f21",
+      "bytes": 5853
+    },
+    {
+      "path": "scripts/track2_validate_s0.py",
+      "sha256": "41d97b70d11dc74a3a0dca03736aec86fbd37b1a4e5a7306c57e02a82c1167ec",
+      "bytes": 12649
+    }
+  ]
+}
