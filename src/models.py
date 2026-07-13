@@ -46,7 +46,9 @@ class BaseBLModel(nn.Module):
                  lambda_risk: float = 0.0, regime_dim: int = 0,
                  macro_dim: int = 0, max_bil_floor: float = 0.5,
                  dist_type: str = 't', t_df: float = 5.0,
-                 e2e_regime: bool = False):
+                 kde_bandwidth: float = 0.5, kde_kernel: str = 'gaussian',
+                 kde_seed: int = 42, e2e_regime: bool = False,
+                 group_matrix=None, group_lower=None, group_upper=None):
         super(BaseBLModel, self).__init__()
         self.num_assets = num_assets
         self.dropout = dropout
@@ -120,7 +122,13 @@ class BaseBLModel(nn.Module):
             bil_index=num_assets - 1,  # BIL = 마지막 자산 (10→idx9, 13→idx12)
             safety_threshold=0.5,
             dist_type=dist_type,
-            t_df=t_df
+            t_df=t_df,
+            kde_bandwidth=kde_bandwidth,
+            kde_kernel=kde_kernel,
+            kde_seed=kde_seed,
+            group_matrix=group_matrix,
+            group_lower=group_lower,
+            group_upper=group_upper,
         )
 
     def get_bl_parameters(self, hidden_features: torch.Tensor, sigma: torch.Tensor = None,
@@ -278,7 +286,9 @@ class BaseBLModel(nn.Module):
     def forward(self, x: torch.Tensor, pi: torch.Tensor = None, sigma: torch.Tensor = None,
                 is_crisis: float = 0.0, regime_probs: torch.Tensor = None,
                 macro_features: torch.Tensor = None,
-                dd_state: torch.Tensor = None) -> torch.Tensor:
+                dd_state: torch.Tensor = None,
+                prev_weights: torch.Tensor = None,
+                max_turnover: torch.Tensor = None) -> torch.Tensor:
         """
         Forward Pass (v4: regime conditioning + macro features 지원, v5: dd_state 추가)
 
@@ -335,8 +345,12 @@ class BaseBLModel(nn.Module):
         mu_bl, sigma_out = self.black_litterman_formula(p, q, omega, pi, sigma)
         
         # 4. CVaR 최적화
-        weights = self.opt_layer(mu_bl, sigma_out, is_crisis=is_crisis,
-                                  lambda_risk=self.lambda_risk)
+        weights = self.opt_layer(
+            mu_bl, sigma_out, is_crisis=is_crisis,
+            lambda_risk=self.lambda_risk,
+            prev_weights=prev_weights,
+            max_turnover=max_turnover,
+        )
         
         # 5. Crisis Overlay (v4: regime_dim > 0 일 때만)
         if self.regime_dim > 0 and regime_probs_for_model is not None and hasattr(self, 'crisis_overlay'):
@@ -359,9 +373,12 @@ class BaseBLModel(nn.Module):
 class LSTMModel(BaseBLModel):
     def __init__(self, input_dim, num_assets, hidden_dim=64, num_layers=2, dropout=0.2,
                  omega_mode='learnable', sigma_mode='prior', lambda_risk=0.0,
-                 dist_type='t', t_df=5.0):
+                 dist_type='t', t_df=5.0, kde_bandwidth=0.5, kde_kernel='gaussian',
+                 kde_seed=42, group_matrix=None, group_lower=None, group_upper=None):
         super().__init__(input_dim, num_assets, hidden_dim, dropout, omega_mode, sigma_mode, lambda_risk,
-                         dist_type=dist_type, t_df=t_df)
+                         dist_type=dist_type, t_df=t_df, kde_bandwidth=kde_bandwidth,
+                         kde_kernel=kde_kernel, kde_seed=kde_seed,
+                         group_matrix=group_matrix, group_lower=group_lower, group_upper=group_upper)
         self.lstm = nn.LSTM(input_dim, hidden_dim, num_layers, batch_first=True, dropout=dropout if num_layers > 1 else 0)
     
     def encode(self, x):
@@ -371,10 +388,14 @@ class LSTMModel(BaseBLModel):
 class GRUModel(BaseBLModel):
     def __init__(self, input_dim, num_assets, hidden_dim=64, num_layers=2, dropout=0.2,
                  omega_mode='learnable', sigma_mode='prior', lambda_risk=0.0, regime_dim=0,
-                 macro_dim=0, max_bil_floor=0.5, dist_type='t', t_df=5.0, e2e_regime=False):
+                 macro_dim=0, max_bil_floor=0.5, dist_type='t', t_df=5.0,
+                 kde_bandwidth=0.5, kde_kernel='gaussian', kde_seed=42, e2e_regime=False,
+                 group_matrix=None, group_lower=None, group_upper=None):
         super().__init__(input_dim, num_assets, hidden_dim, dropout, omega_mode, sigma_mode, 
                          lambda_risk, regime_dim, macro_dim, max_bil_floor, dist_type=dist_type, t_df=t_df,
-                         e2e_regime=e2e_regime)
+                         kde_bandwidth=kde_bandwidth, kde_kernel=kde_kernel, kde_seed=kde_seed,
+                         e2e_regime=e2e_regime,
+                         group_matrix=group_matrix, group_lower=group_lower, group_upper=group_upper)
         self.gru = nn.GRU(input_dim, hidden_dim, num_layers, batch_first=True, dropout=dropout if num_layers > 1 else 0)
     
     def encode(self, x):
@@ -383,8 +404,13 @@ class GRUModel(BaseBLModel):
 
 class TCNModel(BaseBLModel):
     def __init__(self, input_dim, num_assets, hidden_dim=64, start_kernel_size=3, dropout=0.2,
-                 omega_mode='learnable', sigma_mode='prior', lambda_risk=0.0):
-        super().__init__(input_dim, num_assets, hidden_dim, dropout, omega_mode, sigma_mode, lambda_risk)
+                 omega_mode='learnable', sigma_mode='prior', lambda_risk=0.0,
+                 dist_type='t', t_df=5.0, kde_bandwidth=0.5, kde_kernel='gaussian',
+                 kde_seed=42, group_matrix=None, group_lower=None, group_upper=None):
+        super().__init__(input_dim, num_assets, hidden_dim, dropout, omega_mode, sigma_mode, lambda_risk,
+                         dist_type=dist_type, t_df=t_df, kde_bandwidth=kde_bandwidth,
+                         kde_kernel=kde_kernel, kde_seed=kde_seed,
+                         group_matrix=group_matrix, group_lower=group_lower, group_upper=group_upper)
         self.tcn = nn.Sequential(
             nn.Conv1d(input_dim, hidden_dim, kernel_size=start_kernel_size, padding=start_kernel_size//2),
             nn.ReLU(),
@@ -399,8 +425,13 @@ class TCNModel(BaseBLModel):
 
 class TransformerModel(BaseBLModel):
     def __init__(self, input_dim, num_assets, hidden_dim=64, num_layers=2, nhead=4, dropout=0.2,
-                 omega_mode='learnable', sigma_mode='prior', lambda_risk=0.0):
-        super().__init__(input_dim, num_assets, hidden_dim, dropout, omega_mode, sigma_mode, lambda_risk)
+                 omega_mode='learnable', sigma_mode='prior', lambda_risk=0.0,
+                 dist_type='t', t_df=5.0, kde_bandwidth=0.5, kde_kernel='gaussian',
+                 kde_seed=42, group_matrix=None, group_lower=None, group_upper=None):
+        super().__init__(input_dim, num_assets, hidden_dim, dropout, omega_mode, sigma_mode, lambda_risk,
+                         dist_type=dist_type, t_df=t_df, kde_bandwidth=kde_bandwidth,
+                         kde_kernel=kde_kernel, kde_seed=kde_seed,
+                         group_matrix=group_matrix, group_lower=group_lower, group_upper=group_upper)
         self.input_proj = nn.Linear(input_dim, hidden_dim)
         encoder_layer = nn.TransformerEncoderLayer(d_model=hidden_dim, nhead=nhead, dim_feedforward=hidden_dim*4, dropout=dropout, batch_first=True)
         self.transformer = nn.TransformerEncoder(encoder_layer, num_layers=num_layers)
@@ -462,8 +493,13 @@ class VariableSelectionNetwork(nn.Module):
 
 class TFTModel(BaseBLModel):
     def __init__(self, input_dim, num_assets, hidden_dim=64, num_layers=2, nhead=4, dropout=0.2,
-                 omega_mode='learnable', sigma_mode='prior', lambda_risk=0.0):
-        super().__init__(input_dim, num_assets, hidden_dim, dropout, omega_mode, sigma_mode, lambda_risk)
+                 omega_mode='learnable', sigma_mode='prior', lambda_risk=0.0,
+                 dist_type='t', t_df=5.0, kde_bandwidth=0.5, kde_kernel='gaussian',
+                 kde_seed=42, group_matrix=None, group_lower=None, group_upper=None):
+        super().__init__(input_dim, num_assets, hidden_dim, dropout, omega_mode, sigma_mode, lambda_risk,
+                         dist_type=dist_type, t_df=t_df, kde_bandwidth=kde_bandwidth,
+                         kde_kernel=kde_kernel, kde_seed=kde_seed,
+                         group_matrix=group_matrix, group_lower=group_lower, group_upper=group_upper)
         
         self.vsn = VariableSelectionNetwork(1, input_dim, hidden_dim, dropout)
         self.lstm_encoder = nn.LSTM(hidden_dim, hidden_dim, num_layers, batch_first=True)
@@ -839,9 +875,12 @@ class DualShockExpertModel(BaseBLModel):
                  regime_dim: int = 4, macro_dim: int = 0,
                  max_bil_floor: float = 0.5,
                  dist_type: str = 't', t_df: float = 5.0,
+                 kde_bandwidth: float = 0.5, kde_kernel: str = 'gaussian',
+                 kde_seed: int = 42,
                  e2e_regime: bool = False,
                  gate_hidden: int = 16,
-                 lambda_risk_scale: float = 1.0):
+                 lambda_risk_scale: float = 1.0,
+                 group_matrix=None, group_lower=None, group_upper=None):
         """
         Args:
             lambda_risk_scale: Expert lambda_risk를 일괄 스케일링.
@@ -857,7 +896,11 @@ class DualShockExpertModel(BaseBLModel):
             regime_dim=regime_dim, macro_dim=macro_dim,
             max_bil_floor=max_bil_floor,
             dist_type=dist_type, t_df=t_df,
+            kde_bandwidth=kde_bandwidth, kde_kernel=kde_kernel, kde_seed=kde_seed,
             e2e_regime=e2e_regime,
+            group_matrix=group_matrix,
+            group_lower=group_lower,
+            group_upper=group_upper,
         )
 
         self._lambda_risk_scale = lambda_risk_scale
@@ -955,7 +998,9 @@ class DualShockExpertModel(BaseBLModel):
                 is_crisis: float = 0.0,
                 regime_probs: torch.Tensor = None,
                 macro_features: torch.Tensor = None,
-                dd_state: torch.Tensor = None) -> torch.Tensor:
+                dd_state: torch.Tensor = None,
+                prev_weights: torch.Tensor = None,
+                max_turnover: torch.Tensor = None) -> torch.Tensor:
         """
         Forward Pass (Dual-Shock Expert).
 
@@ -1018,8 +1063,11 @@ class DualShockExpertModel(BaseBLModel):
                 p, q, omega, pi, sigma)
 
             lam = self.expert_lambda_risk[i].item()
-            w_i = self.opt_layer(mu_bl, sigma_out,
-                                 is_crisis=is_crisis, lambda_risk=lam)
+            w_i = self.opt_layer(
+                mu_bl, sigma_out,
+                is_crisis=is_crisis, lambda_risk=lam,
+                prev_weights=prev_weights, max_turnover=max_turnover,
+            )
             expert_weights.append(w_i)
 
         # 4. Blend experts
@@ -1047,7 +1095,9 @@ class DualShockExpertModel(BaseBLModel):
 def get_model(model_type, input_dim, num_assets, device='cpu',
               omega_mode='learnable', sigma_mode='prior', lambda_risk=0.0,
               hidden_dim=64, regime_dim=0, macro_dim=0, max_bil_floor=0.5,
-              dist_type='t', t_df=5.0, e2e_regime=False,
+              dist_type='t', t_df=5.0, kde_bandwidth=0.5, kde_kernel='gaussian',
+              kde_seed=42, e2e_regime=False,
+              group_matrix=None, group_lower=None, group_upper=None,
               gate_hidden=16):
     """
     모델 팩토리 함수 (v5: dual_shock_expert 추가).
@@ -1064,7 +1114,11 @@ def get_model(model_type, input_dim, num_assets, device='cpu',
             regime_dim=regime_dim if regime_dim > 0 else 4,
             macro_dim=macro_dim, max_bil_floor=max_bil_floor,
             dist_type=dist_type, t_df=t_df,
+            kde_bandwidth=kde_bandwidth, kde_kernel=kde_kernel, kde_seed=kde_seed,
             e2e_regime=e2e_regime,
+            group_matrix=group_matrix,
+            group_lower=group_lower,
+            group_upper=group_upper,
             gate_hidden=gate_hidden,
             lambda_risk_scale=expert_scale,
         ).to(device)
@@ -1082,10 +1136,10 @@ def get_model(model_type, input_dim, num_assets, device='cpu',
     kwargs = dict(
         input_dim=input_dim, num_assets=num_assets, hidden_dim=hidden_dim,
         omega_mode=omega_mode, sigma_mode=sigma_mode, lambda_risk=lambda_risk,
+        dist_type=dist_type, t_df=t_df,
+        kde_bandwidth=kde_bandwidth, kde_kernel=kde_kernel, kde_seed=kde_seed,
+        group_matrix=group_matrix, group_lower=group_lower, group_upper=group_upper,
     )
-    if model_type in ['gru', 'lstm']:
-        kwargs['dist_type'] = dist_type
-        kwargs['t_df'] = t_df
 
     if model_type == 'gru' and regime_dim > 0:
         kwargs['regime_dim'] = regime_dim
@@ -1322,6 +1376,8 @@ class RegimeConditionedBLModel(nn.Module):
         x_daily: torch.Tensor,
         pi: torch.Tensor = None, 
         sigma: torch.Tensor = None,
+        prev_weights: torch.Tensor = None,
+        max_turnover: torch.Tensor = None,
     ):
         """
         Args:
@@ -1373,6 +1429,8 @@ class RegimeConditionedBLModel(nn.Module):
             mu_bl, sigma_out,
             lambda_risk=lambda_risk,
             is_crisis=is_crisis,
+            prev_weights=prev_weights,
+            max_turnover=max_turnover,
         )
         
         return weights, regime_probs

@@ -23,7 +23,7 @@ from torch.utils.data import DataLoader, TensorDataset
 
 from src.data_loader import (
     prepare_training_data, get_monthly_asset_data, 
-    get_regime_4state, ASSET_TICKERS,
+    get_regime_4state, ASSET_TICKERS, ASSETS_13,
 )
 from src.models import get_model
 from src.loss import DecisionAwareLoss, PathAwareMDDLoss, SharpeLoss
@@ -37,10 +37,14 @@ def parse_args():
     parser = argparse.ArgumentParser(description="Walk-Forward Validation Script")
     parser.add_argument('--model_type', type=str, default='gru',
                         help="Model type to run (e.g. gru, dual_shock_expert)")
-    parser.add_argument('--dist_type', type=str, default='t', choices=['normal', 't'],
-                        help="Distribution type for CVaR (normal or t)")
+    parser.add_argument('--dist_type', type=str, default='t', choices=['normal', 't', 'kde'],
+                        help="Distribution type for CVaR (normal, t, or kde)")
     parser.add_argument('--t_df', type=float, default=5.0,
                         help="Degrees of freedom for t-distribution")
+    parser.add_argument('--kde-bandwidth', type=float, default=0.5,
+                        help="Bandwidth for KDE residual noise when --dist_type=kde.")
+    parser.add_argument('--kde-kernel', type=str, default='gaussian',
+                        help="Kernel for KDE residual noise when --dist_type=kde.")
     parser.add_argument('--no_correlation', action='store_true',
                         help="Disable rolling correlation features (Ablation study)")
     parser.add_argument('--no_daily_panic', action='store_true',
@@ -77,6 +81,10 @@ def parse_args():
                              "Lower → less forced cash → higher return.")
     parser.add_argument('--realized-cost-bps', type=float, default=0.0,
                         help="Realized trading cost charged directly in the loss (bps).")
+    parser.add_argument('--turnover-cap', type=float, default=None,
+                        help="Monthly turnover cap using 0.5 * ||w_t - w_{t-1}||_1 <= cap during OOS inference.")
+    parser.add_argument('--group-constraint-preset', type=str, default='none',
+                        help="Named linear group-constraint preset inside the CVaR solve.")
     parser.add_argument('--use-path-mdd', action='store_true',
                         help="Enable PathAwareMDDLoss-driven adaptive lambda_dd updates.")
     parser.add_argument('--train-verbose', action='store_true',
@@ -118,6 +126,10 @@ CONFIG = {
     'lambda_risk': 2.0,
     'regime_dim': 4,
     'max_bil_floor': 0.7,
+    'dist_type': 't',
+    't_df': 5.0,
+    'kde_bandwidth': 0.5,
+    'kde_kernel': 'gaussian',
     
     # Training
     'batch_size': 32,
@@ -135,6 +147,8 @@ CONFIG = {
     'lambda_dd': 2.0,
     'regime_dd_scale': 3.0,
     'realized_cost_bps': 0.0,
+    'turnover_cap': None,
+    'group_constraint_preset': 'none',
     'use_path_mdd': False,
     'path_mdd_grad_scale': 0.15,
     'return_target_monthly': 0.0,     # SharpeLoss 月 수익 하한 (0 = 비활성, 0.0083 ≈ 연10%)
@@ -213,12 +227,133 @@ def define_folds_dynamic(dates, seq_length=12, oos_start='2016-07-31', test_wind
     return folds
 
 
+def predict_oos_weights(
+    trainer,
+    X_test,
+    regime_test=None,
+    macro_test=None,
+    turnover_cap=None,
+    prev_oos_weights=None,
+):
+    num_test = int(X_test.shape[0])
+    num_assets = int(getattr(trainer.model, 'num_assets', X_test.shape[-1]))
+
+    if num_test == 0:
+        empty = np.zeros((0, num_assets), dtype=np.float32)
+        return empty, prev_oos_weights
+
+    if turnover_cap is None:
+        predict_kwargs = {}
+        if regime_test is not None:
+            predict_kwargs['regime_probs'] = regime_test
+        if macro_test is not None:
+            predict_kwargs['macro_features'] = macro_test
+        weights = trainer.predict(X_test, **predict_kwargs).cpu().numpy()
+        last_weights = weights[-1] if len(weights) > 0 else prev_oos_weights
+        return weights, last_weights
+
+    prev_weights_np = prev_oos_weights
+    if prev_weights_np is None:
+        prev_weights_np = np.full(num_assets, 1.0 / max(num_assets, 1), dtype=np.float32)
+    else:
+        prev_weights_np = np.asarray(prev_weights_np, dtype=np.float32)
+        prev_weights_np = np.clip(prev_weights_np, 0.0, None)
+        prev_weights_np = prev_weights_np / max(prev_weights_np.sum(), 1e-8)
+
+    weights_list = []
+    for t in range(num_test):
+        predict_kwargs = {}
+        if regime_test is not None:
+            predict_kwargs['regime_probs'] = regime_test[t:t+1]
+        if macro_test is not None:
+            predict_kwargs['macro_features'] = macro_test[t:t+1]
+        predict_kwargs['prev_weights'] = torch.tensor(
+            prev_weights_np[np.newaxis, :],
+            dtype=X_test.dtype,
+        )
+        predict_kwargs['max_turnover'] = torch.tensor([float(turnover_cap)], dtype=X_test.dtype)
+
+        weight_t = trainer.predict(X_test[t:t+1], **predict_kwargs).cpu().numpy()[0]
+        weight_t = np.clip(weight_t, 0.0, None)
+        weight_t = weight_t / max(weight_t.sum(), 1e-8)
+        weights_list.append(weight_t)
+        prev_weights_np = weight_t.astype(np.float32, copy=False)
+
+    return np.vstack(weights_list), prev_weights_np
+
+
+def resolve_group_constraints(asset_names, preset):
+    preset = (preset or 'none').strip().lower()
+    if preset in {'', 'none', 'off'}:
+        return None, None, None, []
+
+    asset_names = list(asset_names)
+    index = {name: i for i, name in enumerate(asset_names)}
+
+    def row_for(tickers):
+        row = np.zeros(len(asset_names), dtype=np.float64)
+        missing = [ticker for ticker in tickers if ticker not in index]
+        if missing:
+            raise ValueError(f"group preset '{preset}' references missing tickers: {missing}")
+        for ticker in tickers:
+            row[index[ticker]] = 1.0
+        return row
+
+    broad_equity = ['SPY', 'QQQ', 'XLV', 'XLP', 'XLE', 'VNQ', 'ACWX']
+    growth_cyclical = ['QQQ', 'XLE', 'VNQ', 'ACWX']
+    real_assets = ['GLD', 'DBC']
+
+    preset_map = {
+        'equity_cap_65': [
+            ('broad_equity', broad_equity, None, 0.65),
+        ],
+        'equity_cap_60': [
+            ('broad_equity', broad_equity, None, 0.60),
+        ],
+        'equity_cap_55': [
+            ('broad_equity', broad_equity, None, 0.55),
+        ],
+        'equity_cap_60_growth_30': [
+            ('broad_equity', broad_equity, None, 0.60),
+            ('growth_cyclical', growth_cyclical, None, 0.30),
+        ],
+        'equity_cap_60_growth_25_real_20': [
+            ('broad_equity', broad_equity, None, 0.60),
+            ('growth_cyclical', growth_cyclical, None, 0.25),
+            ('real_assets', real_assets, None, 0.20),
+        ],
+    }
+
+    if preset not in preset_map:
+        raise ValueError(
+            f"Unknown group constraint preset: {preset}. "
+            f"Choose from {sorted(preset_map.keys())} or 'none'."
+        )
+
+    rows = []
+    lower = []
+    upper = []
+    names = []
+    for name, tickers, lb, ub in preset_map[preset]:
+        rows.append(row_for(tickers))
+        lower.append(0.0 if lb is None else float(lb))
+        upper.append(1.0 if ub is None else float(ub))
+        names.append(name)
+
+    return (
+        np.stack(rows, axis=0),
+        np.asarray(lower, dtype=np.float64),
+        np.asarray(upper, dtype=np.float64),
+        names,
+    )
+
+
 # =============================================================================
 # Single Fold Training (v4)
 # =============================================================================
 
 def train_fold(X, y, y_raw, vix, regime_probs, fold, config, seed,
-               macro_tensor=None):
+               macro_tensor=None, prev_oos_weights=None):
     """
     단일 fold 학습 + 예측 (v4: regime + cosine scheduler, v5: macro).
     """
@@ -320,7 +455,13 @@ def train_fold(X, y, y_raw, vix, regime_probs, fold, config, seed,
     # Model — GRU + CVaR (v1 base) with regime_dim (v4) + macro_dim (v5)
     input_dim = X.shape[-1]
     num_assets = y.shape[-1]  # 동적: 10 (기본) or 13 (--assets_13)
-    
+    active_tickers = ASSETS_13 if config.get('assets_13', False) else ASSET_TICKERS
+    group_matrix, group_lower, group_upper, group_names = resolve_group_constraints(
+        active_tickers,
+        config.get('group_constraint_preset', 'none'),
+    )
+    config['group_constraint_names'] = group_names
+
     macro_dim = config.get('macro_dim', 0) if macro_tensor is not None else 0
     
     model = get_model(
@@ -337,8 +478,19 @@ def train_fold(X, y, y_raw, vix, regime_probs, fold, config, seed,
         max_bil_floor=config.get('max_bil_floor', 0.5),
         dist_type=config.get('dist_type', 't'),
         t_df=config.get('t_df', 5.0),
+        kde_bandwidth=config.get('kde_bandwidth', 0.5),
+        kde_kernel=config.get('kde_kernel', 'gaussian'),
         e2e_regime=config.get('e2e_regime', False),
+        group_matrix=group_matrix,
+        group_lower=group_lower,
+        group_upper=group_upper,
     )
+
+    if config.get('dist_type') == 'kde' and hasattr(model, 'opt_layer') and hasattr(model.opt_layer, 'fit_kde'):
+        train_returns = np.asarray(y_raw[train_idx], dtype=np.float64)
+        kde_fitted = bool(model.opt_layer.fit_kde(train_returns))
+        if not kde_fitted:
+            print("  [WARNING] KDE fit unavailable on this fold. Student-t fallback will be used.")
     
     # Loss — SharpeLoss (x1/x3) or DecisionAwareLoss (baseline/x2)
     if config.get('loss_type', 'decision_aware') == 'sharpe':
@@ -395,15 +547,15 @@ def train_fold(X, y, y_raw, vix, regime_probs, fold, config, seed,
         scheduler=scheduler,
     )
     
-    # Predict on test set (v4: regime_probs, v5: macro_features)
-    predict_kwargs = {'regime_probs': regime_test.to(device)}
-    if macro_test is not None:
-        predict_kwargs['macro_features'] = macro_test.to(device)
-    
-    weights = trainer.predict(
-        X_test.to(device),
-        **predict_kwargs,
-    ).cpu().numpy()
+    # Predict on test set. Turnover-constrained inference uses sequential OOS execution.
+    weights, last_oos_weights = predict_oos_weights(
+        trainer=trainer,
+        X_test=X_test,
+        regime_test=regime_test if regime_test is not None else None,
+        macro_test=macro_test if macro_test is not None else None,
+        turnover_cap=config.get('turnover_cap'),
+        prev_oos_weights=prev_oos_weights,
+    )
     
     # --- 비중 진단 (13자산 모드 디버깅) ---
     w_sum = weights.sum(axis=1)
@@ -418,7 +570,7 @@ def train_fold(X, y, y_raw, vix, regime_probs, fold, config, seed,
         weights = np.maximum(weights, 0.0)
         weights = weights / weights.sum(axis=1, keepdims=True)
     
-    return weights, history
+    return weights, history, last_oos_weights
 
 
 # =============================================================================
@@ -580,6 +732,25 @@ def evaluate_portfolio(weights, returns, label=""):
     return result
 
 
+def compute_turnover_stats(weights):
+    weights = np.asarray(weights, dtype=np.float64)
+    if weights.ndim != 2 or len(weights) <= 1:
+        return {
+            'avg_turnover': 0.0,
+            'median_turnover': 0.0,
+            'max_turnover': 0.0,
+            'total_turnover': 0.0,
+        }
+
+    step_turnover = 0.5 * np.abs(np.diff(weights, axis=0)).sum(axis=1)
+    return {
+        'avg_turnover': float(step_turnover.mean()),
+        'median_turnover': float(np.median(step_turnover)),
+        'max_turnover': float(step_turnover.max()),
+        'total_turnover': float(step_turnover.sum()),
+    }
+
+
 def is_triple(metrics):
     """Triple target check: Sharpe >= 1.0, Return >= 10%, MDD >= -10%."""
     return (
@@ -612,6 +783,8 @@ def main():
         CONFIG['assets_13'] = True
     CONFIG['dist_type'] = args.dist_type
     CONFIG['t_df'] = args.t_df
+    CONFIG['kde_bandwidth'] = args.kde_bandwidth
+    CONFIG['kde_kernel'] = args.kde_kernel
     CONFIG['start_date'] = args.start_date
     CONFIG['end_date'] = args.end_date
     CONFIG['oos_start'] = args.oos_start
@@ -625,6 +798,8 @@ def main():
     if args.max_bil_floor is not None:
         CONFIG['max_bil_floor'] = args.max_bil_floor
     CONFIG['realized_cost_bps'] = args.realized_cost_bps
+    CONFIG['turnover_cap'] = args.turnover_cap
+    CONFIG['group_constraint_preset'] = args.group_constraint_preset
     CONFIG['use_path_mdd'] = args.use_path_mdd
     CONFIG['train_verbose'] = args.train_verbose
     CONFIG['output_dir'] = args.output_dir
@@ -746,7 +921,12 @@ def main():
     print("=" * 70)
     print("  v5 Walk-Forward: Decision-Aware Tail Risk Optimization")
     print("  GRU / DualShock + CVaR + DD-Conditioned Q + PathMDD")
-    print(f"  Distribution:  {args.dist_type.upper()} {f'(df={args.t_df})' if args.dist_type == 't' else ''}")
+    dist_desc = args.dist_type.upper()
+    if args.dist_type == 't':
+        dist_desc += f" (df={args.t_df})"
+    elif args.dist_type == 'kde':
+        dist_desc += f" (bw={args.kde_bandwidth}, kernel={args.kde_kernel})"
+    print(f"  Distribution:  {dist_desc}")
     print(f"  Correlation:   {'OFF' if args.no_correlation else 'ON'}")
     print(f"  Daily Panic:   {'OFF' if args.no_daily_panic else 'ON'}")
     print(f"  NFCI:          {'OFF' if args.no_nfci else 'ON'}")
@@ -754,6 +934,12 @@ def main():
     print(f"  EA-MIDAS:      {'ON' if CONFIG['use_ea_midas'] else 'OFF'}")
     print(f"  Assets:        {'13' if CONFIG['assets_13'] else '10'}")
     print(f"  Scaler:        {CONFIG['scaler_type']}")
+    if args.e2e_regime and args.model_type not in {"gru", "dual_shock_expert"}:
+        print(
+            "  WARNING: --e2e_regime is currently only wired through get_model() "
+            "for GRU and dual_shock_expert. This run will continue without an "
+            "active end-to-end regime head."
+        )
     print("=" * 70)
     
     # --- Config summary ---
@@ -767,6 +953,8 @@ def main():
     print(f"  eta:           {CONFIG['eta']} (Risk penalty)")
     print(f"  return_hinge:  {CONFIG['return_target_monthly']:.4f}/mo × {CONFIG['return_hinge_weight']:.1f}")
     print(f"  realized_cost: {CONFIG['realized_cost_bps']:.1f} bps")
+    print(f"  turnover_cap:  {CONFIG['turnover_cap']:.2f}" if CONFIG['turnover_cap'] is not None else "  turnover_cap:  OFF")
+    print(f"  group_cap:     {CONFIG['group_constraint_preset']}" if CONFIG['group_constraint_preset'] not in (None, '', 'none') else "  group_cap:     OFF")
     print(f"  path_mdd:      {'ON' if CONFIG['use_path_mdd'] else 'OFF'}")
     print(f"  regime_dd:     ×{CONFIG['regime_dd_scale']} (Crisis boost)")
     print(f"  weight_decay:  {CONFIG['weight_decay']}")
@@ -801,7 +989,13 @@ def main():
     y_raw = asset_returns_df[asset_names].reindex(y_dates).values
     nan_mask = np.isnan(y_raw).any(axis=1)
     if nan_mask.any():
-        print(f"  [WARNING] {nan_mask.sum()} NaN rows in y_raw, filling with 0.0")
+        nan_rows = int(nan_mask.sum())
+        if nan_rows == len(y_raw):
+            raise RuntimeError(
+                "All y_raw rows are NaN after reindex. This usually indicates an upstream "
+                "download or alignment failure, so the run is not valid."
+            )
+        print(f"  [WARNING] {nan_rows} NaN rows in y_raw, filling with 0.0")
         y_raw = np.nan_to_num(y_raw, nan=0.0)
     
     # --- y_raw 진단 (13자산 수익률 검증) ---
@@ -890,13 +1084,16 @@ def main():
         oos_weights_list = []
         oos_returns_list = []
         oos_regime_list = []  # Phase2B: collect regime for vol targeting
+        prev_oos_weights = None
         
         for fold_i, fold in enumerate(folds):
             print(f"\n  Fold {fold_i + 1}/{len(folds)}: ", end="")
             
-            weights, history = train_fold(
+            weights, history, prev_oos_weights = train_fold(
                 X, y, y_raw, vix, regime_probs_t, fold, CONFIG, seed,
-                macro_tensor=macro_tensor)
+                macro_tensor=macro_tensor,
+                prev_oos_weights=prev_oos_weights,
+            )
             
             test_returns = y_raw[fold['test_idx']]
             
@@ -1068,11 +1265,18 @@ def main():
     pd.DataFrame(fold_rows).to_csv(fold_results_path, index=False)
     print(f"  Fold-level results saved to {fold_results_path}")
 
+    final_turnover = compute_turnover_stats(final_weights)
+    raw_turnover = compute_turnover_stats(ensemble_weights)
+
     metrics_payload = {
         'sharpe': float(ensemble_after['sharpe']),
         'return': float(ensemble_after['annual_return']),
         'mdd': float(ensemble_after['mdd']),
         'triple': bool(is_triple(ensemble_after)),
+        'turnover': {
+            'final_weights': final_turnover,
+            'raw_weights': raw_turnover,
+        },
         'thresholds': {
             'sharpe_min': 1.0,
             'return_min': 0.10,
@@ -1091,6 +1295,7 @@ def main():
             'dd_threshold_2': float(CONFIG['dd_threshold_2']),
             'return_target_monthly': float(CONFIG.get('return_target_monthly', 0.0)),
             'realized_cost_bps': float(CONFIG.get('realized_cost_bps', 0.0)),
+            'turnover_cap': (float(CONFIG['turnover_cap']) if CONFIG.get('turnover_cap') is not None else None),
             'use_path_mdd': bool(CONFIG.get('use_path_mdd', False)),
             'oos_start': CONFIG.get('oos_start'),
             'oos_end': '2025-12-31',
@@ -1104,9 +1309,15 @@ def main():
         'version': 'v5',
         'dist_type': args.dist_type,
         't_df': args.t_df,
+        'kde_bandwidth': args.kde_bandwidth,
+        'kde_kernel': args.kde_kernel,
         'config': {k: str(v) if not isinstance(v, (int, float, bool, str)) else v
                    for k, v in CONFIG.items()},
         'n_folds': len(folds),
+        'turnover': {
+            'final_weights': final_turnover,
+            'raw_weights': raw_turnover,
+        },
         'before_vt': {
             'sharpe': float(agg('before', 'sharpe')[0]),
             'annual_return': float(agg('before', 'annual_return')[0]),

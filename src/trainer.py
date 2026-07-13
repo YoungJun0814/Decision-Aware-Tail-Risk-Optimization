@@ -427,7 +427,9 @@ class Trainer:
     
     @torch.no_grad()
     def predict(self, X: torch.Tensor, regime_probs: torch.Tensor = None,
-                macro_features: torch.Tensor = None) -> torch.Tensor:
+                macro_features: torch.Tensor = None,
+                prev_weights: torch.Tensor = None,
+                max_turnover: torch.Tensor = None) -> torch.Tensor:
         """
         예측 (v3: Regime 지원, v5: macro_features 지원)
         
@@ -455,6 +457,11 @@ class Trainer:
         batch_dd_state = self._build_proxy_dd_state(X)
         if batch_dd_state is not None:
             fwd_kwargs['dd_state'] = batch_dd_state
+        if prev_weights is not None:
+            fwd_kwargs['prev_weights'] = prev_weights.to(self.device)
+        if max_turnover is not None:
+            fwd_kwargs['max_turnover'] = torch.as_tensor(
+                max_turnover, device=self.device, dtype=X.dtype)
         
         result = self.model(X, **fwd_kwargs)
         

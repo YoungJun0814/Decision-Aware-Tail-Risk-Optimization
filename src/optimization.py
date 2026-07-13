@@ -23,6 +23,172 @@ except ImportError:
     CVXPY_AVAILABLE = False
     print("[WARNING] cvxpylayers가 설치되지 않았습니다. Softmax로 대체됩니다.")
 
+try:
+    from sklearn.neighbors import KernelDensity
+    KDE_AVAILABLE = True
+except ImportError:
+    KernelDensity = None
+    KDE_AVAILABLE = False
+    print("[WARNING] scikit-learn KDE가 설치되지 않았습니다. KDE noise는 Student-t로 대체됩니다.")
+
+
+class KDENoiseGenerator:
+    """
+    Fold-specific KDE sampler for whitened residual noise.
+
+    Important:
+        We fit KDE on whitened residuals epsilon, not on raw correlated returns.
+        This preserves the existing scenario contract:
+            scenarios = mu + eps @ L_current.T
+    """
+
+    def __init__(self, bandwidth: float = 0.5, kernel: str = "gaussian", seed: int = 42):
+        self.bandwidth = float(bandwidth)
+        self.kernel = str(kernel)
+        self.rng = np.random.RandomState(seed)
+        self.kde = None
+        self._fitted = False
+        self._num_assets = 0
+        self._n_samples_fit = 0
+
+    @property
+    def fitted(self) -> bool:
+        return bool(self._fitted and self.kde is not None)
+
+    def fit(self, historical_returns: np.ndarray) -> bool:
+        if not KDE_AVAILABLE:
+            self.kde = None
+            self._fitted = False
+            return False
+
+        returns = np.asarray(historical_returns, dtype=np.float64)
+        if returns.ndim != 2 or returns.shape[0] == 0:
+            self.kde = None
+            self._fitted = False
+            return False
+
+        finite_mask = np.isfinite(returns).all(axis=1)
+        returns = returns[finite_mask]
+        if returns.shape[0] < max(20, returns.shape[1] * 2):
+            self.kde = None
+            self._fitted = False
+            return False
+
+        centered = returns - returns.mean(axis=0, keepdims=True)
+        cov = np.cov(centered, rowvar=False)
+        cov = np.atleast_2d(cov)
+        cov = 0.5 * (cov + cov.T)
+        n_assets = cov.shape[0]
+        jitter = 1e-6 * np.eye(n_assets, dtype=np.float64)
+
+        try:
+            chol = np.linalg.cholesky(cov + jitter)
+        except np.linalg.LinAlgError:
+            eigvals, eigvecs = np.linalg.eigh(cov + jitter)
+            eigvals = np.clip(eigvals, 1e-8, None)
+            chol = eigvecs @ np.diag(np.sqrt(eigvals))
+
+        whitened = np.linalg.solve(chol, centered.T).T
+        whitened = np.nan_to_num(whitened, nan=0.0, posinf=0.0, neginf=0.0)
+
+        self.kde = KernelDensity(
+            bandwidth=self.bandwidth,
+            kernel=self.kernel,
+        )
+        self.kde.fit(whitened)
+        self._fitted = True
+        self._num_assets = n_assets
+        self._n_samples_fit = whitened.shape[0]
+        return True
+
+    def sample(self, shape, device):
+        if not self.fitted:
+            raise RuntimeError("KDE generator must be fitted before sampling.")
+
+        batch_size, num_scenarios, num_assets = shape
+        if num_assets != self._num_assets:
+            raise ValueError(
+                f"KDE asset dimension mismatch: requested {num_assets}, fitted {self._num_assets}"
+            )
+
+        total = int(batch_size) * int(num_scenarios)
+        raw = self.kde.sample(n_samples=total, random_state=self.rng)
+        eps = torch.from_numpy(raw).to(device=device, dtype=torch.float32)
+        return eps.view(batch_size, num_scenarios, num_assets)
+
+
+def prepare_turnover_inputs(
+    prev_weights,
+    max_turnover,
+    batch_size: int,
+    num_assets: int,
+    device: torch.device,
+    dtype: torch.dtype,
+):
+    default_prev = torch.full(
+        (batch_size, num_assets),
+        1.0 / max(num_assets, 1),
+        device=device,
+        dtype=dtype,
+    )
+
+    if prev_weights is None:
+        prev_tensor = default_prev
+    else:
+        prev_tensor = torch.as_tensor(prev_weights, device=device, dtype=dtype)
+        if prev_tensor.ndim == 1:
+            prev_tensor = prev_tensor.unsqueeze(0)
+        if prev_tensor.shape[0] == 1 and batch_size > 1:
+            prev_tensor = prev_tensor.expand(batch_size, -1)
+        if prev_tensor.shape != (batch_size, num_assets):
+            raise ValueError(
+                f"prev_weights must have shape {(batch_size, num_assets)}, got {tuple(prev_tensor.shape)}"
+            )
+        prev_tensor = torch.clamp(prev_tensor, min=0.0)
+        prev_tensor = prev_tensor / (prev_tensor.sum(dim=1, keepdim=True) + 1e-8)
+
+    if max_turnover is None:
+        max_turnover_tensor = torch.ones(batch_size, device=device, dtype=dtype)
+    else:
+        max_turnover_tensor = torch.as_tensor(max_turnover, device=device, dtype=dtype)
+        if max_turnover_tensor.ndim == 0:
+            max_turnover_tensor = max_turnover_tensor.repeat(batch_size)
+        elif max_turnover_tensor.ndim == 1 and max_turnover_tensor.shape[0] == 1 and batch_size > 1:
+            max_turnover_tensor = max_turnover_tensor.repeat(batch_size)
+        if max_turnover_tensor.shape != (batch_size,):
+            raise ValueError(
+                f"max_turnover must broadcast to {(batch_size,)}, got {tuple(max_turnover_tensor.shape)}"
+            )
+        max_turnover_tensor = torch.clamp(max_turnover_tensor, min=0.0, max=1.0)
+
+    return prev_tensor, 2.0 * max_turnover_tensor
+
+
+def normalize_group_constraints(num_assets, group_matrix=None, group_lower=None, group_upper=None):
+    if group_matrix is None:
+        return None, None, None
+
+    matrix = np.asarray(group_matrix, dtype=np.float64)
+    if matrix.ndim != 2 or matrix.shape[1] != int(num_assets):
+        raise ValueError(
+            f"group_matrix must have shape (n_groups, {num_assets}), got {matrix.shape}"
+        )
+
+    n_groups = int(matrix.shape[0])
+    lower = None if group_lower is None else np.asarray(group_lower, dtype=np.float64).reshape(n_groups)
+    upper = None if group_upper is None else np.asarray(group_upper, dtype=np.float64).reshape(n_groups)
+
+    if lower is None and upper is None:
+        return None, None, None
+    if lower is not None and np.any(lower < -1e-8):
+        raise ValueError("group_lower must be non-negative.")
+    if upper is not None and np.any(upper > 1.0 + 1e-8):
+        raise ValueError("group_upper must be <= 1.0.")
+    if lower is not None and upper is not None and np.any(lower - upper > 1e-8):
+        raise ValueError("group_lower must be <= group_upper for every group.")
+
+    return matrix, lower, upper
+
 
 class CVaROptimizationLayer(nn.Module):
     """
@@ -51,6 +217,12 @@ class CVaROptimizationLayer(nn.Module):
         safety_threshold: float = 0.5,
         dist_type: str = 't',
         t_df: int = 5,
+        kde_bandwidth: float = 0.5,
+        kde_kernel: str = 'gaussian',
+        kde_seed: int = 42,
+        group_matrix=None,
+        group_lower=None,
+        group_upper=None,
     ):
         super(CVaROptimizationLayer, self).__init__()
         self.num_assets = num_assets
@@ -60,16 +232,54 @@ class CVaROptimizationLayer(nn.Module):
         self.safety_threshold = safety_threshold
         self.dist_type = dist_type
         self.t_df = t_df
+        self.kde_bandwidth = float(kde_bandwidth)
+        self.kde_kernel = str(kde_kernel)
+        self.kde_seed = int(kde_seed)
         self._fallback_count = 0
+        self.kde_generator = None
+        self.group_matrix, self.group_lower, self.group_upper = normalize_group_constraints(
+            num_assets=num_assets,
+            group_matrix=group_matrix,
+            group_lower=group_lower,
+            group_upper=group_upper,
+        )
+
+        if self.dist_type == 'kde' and KDE_AVAILABLE:
+            self.kde_generator = KDENoiseGenerator(
+                bandwidth=self.kde_bandwidth,
+                kernel=self.kde_kernel,
+                seed=self.kde_seed,
+            )
         
         self.cvxpy_layer = None
         
         if CVXPY_AVAILABLE:
             self._build_cvar_layer()
-            print(f"[INFO] CVaR Layer initialized: {num_assets} assets, {num_scenarios} scenarios, dist={dist_type}(df={t_df})")
+            if self.dist_type == 'kde':
+                dist_desc = f"kde(bw={self.kde_bandwidth}, kernel={self.kde_kernel})"
+            elif self.dist_type == 't':
+                dist_desc = f"t(df={t_df})"
+            else:
+                dist_desc = str(self.dist_type)
+            print(f"[INFO] CVaR Layer initialized: {num_assets} assets, {num_scenarios} scenarios, dist={dist_desc}")
+
+    def fit_kde(self, historical_returns: np.ndarray) -> bool:
+        if self.dist_type != 'kde' or self.kde_generator is None:
+            return False
+        fitted = self.kde_generator.fit(historical_returns)
+        if fitted:
+            print(
+                f"[INFO] KDE fitted on {self.kde_generator._n_samples_fit} samples "
+                f"for {self.kde_generator._num_assets} assets"
+            )
+        else:
+            print("[WARNING] KDE fit failed or insufficient data. Falling back to Student-t noise.")
+        return fitted
 
     def _sample_noise(self, shape, device):
         """시나리오 노이즈 샘플링: Normal 또는 Student-T."""
+        if self.dist_type == 'kde' and self.kde_generator is not None and self.kde_generator.fitted:
+            return self.kde_generator.sample(shape, device)
         if self.dist_type == 't':
             t_dist = StudentT(df=self.t_df)
             eps = t_dist.sample(shape).to(device)
@@ -98,7 +308,9 @@ class CVaROptimizationLayer(nn.Module):
         
         # 위기 플래그: 스칼라 (0.0 또는 1.0)
         # 1.0일 경우 안전자산 제약조건이 활성화됨
-        is_crisis = cp.Parameter() 
+        is_crisis = cp.Parameter()
+        prev_w = cp.Parameter(n)
+        max_l1_turnover = cp.Parameter(nonneg=True)
         
         # 목적 함수: CVaR 최소화
         # CVaR = alpha + 1/(1-beta) * E[u]
@@ -117,20 +329,28 @@ class CVaROptimizationLayer(nn.Module):
         # 안전망 제약조건 (조건부 활성화)
         # is_crisis 파라미터와 곱하여 플래그가 켜졌을 때만 제약이 걸리도록 함
         constraints.append(w[self.bil_index] >= self.safety_threshold * is_crisis)
-        
+        constraints.append(cp.norm1(w - prev_w) <= max_l1_turnover)
+        if self.group_matrix is not None:
+            group_expr = cp.Constant(self.group_matrix) @ w
+            if self.group_lower is not None:
+                constraints.append(group_expr >= cp.Constant(self.group_lower))
+            if self.group_upper is not None:
+                constraints.append(group_expr <= cp.Constant(self.group_upper))
+
         # 문제 및 레이어 생성
         problem = cp.Problem(objective, constraints)
         assert problem.is_dpp()
         
         self.cvxpy_layer = CvxpyLayer(
             problem, 
-            parameters=[R_scenarios, is_crisis], 
+            parameters=[R_scenarios, is_crisis, prev_w, max_l1_turnover],
             variables=[w]
         )
         print("[INFO] CVaR 최적화 레이어 구축 완료 (안전망 포함)")
 
     def forward(self, mu: torch.Tensor, sigma: torch.Tensor, 
-                is_crisis: float = 0.0, lambda_risk: float = 0.0) -> torch.Tensor:
+                is_crisis: float = 0.0, lambda_risk: float = 0.0,
+                prev_weights: torch.Tensor = None, max_turnover: torch.Tensor = None) -> torch.Tensor:
         """
         Forward Pass:
         1. Reparameterization Trick을 사용하여 N(mu, Sigma)에서 시나리오 샘플링
@@ -182,15 +402,32 @@ class CVaROptimizationLayer(nn.Module):
             crisis_param = torch.full((batch_size,), float(is_crisis), device=device)
         else:
             crisis_param = is_crisis 
-            
+        prev_weights_param, turnover_cap_param = prepare_turnover_inputs(
+            prev_weights=prev_weights,
+            max_turnover=max_turnover,
+            batch_size=batch_size,
+            num_assets=self.num_assets,
+            device=device,
+            dtype=mu.dtype,
+        )
+
         try:
             # cvxpylayers는 CPU 텐서만 지원 — GPU에서 호출 시 CPU로 이동 후 복원
             if scenarios.is_cuda:
                 weights_cpu, = self.cvxpy_layer(
-                    scenarios.cpu(), crisis_param.cpu())
+                    scenarios.cpu(),
+                    crisis_param.cpu(),
+                    prev_weights_param.cpu(),
+                    turnover_cap_param.cpu(),
+                )
                 weights = weights_cpu.to(device)
             else:
-                weights, = self.cvxpy_layer(scenarios, crisis_param)
+                weights, = self.cvxpy_layer(
+                    scenarios,
+                    crisis_param,
+                    prev_weights_param,
+                    turnover_cap_param,
+                )
         except Exception as e:
             # 최적화 실패 시 안전한 폴백: tempered softmax + equal-weight 블렌드
             self._fallback_count += 1
@@ -280,6 +517,12 @@ class MeanCVaROptimizationLayer(nn.Module):
         safety_threshold: float = 0.5,
         dist_type: str = 't',
         t_df: int = 5,
+        kde_bandwidth: float = 0.5,
+        kde_kernel: str = 'gaussian',
+        kde_seed: int = 42,
+        group_matrix=None,
+        group_lower=None,
+        group_upper=None,
     ):
         super().__init__()
         self.num_assets = num_assets
@@ -289,13 +532,43 @@ class MeanCVaROptimizationLayer(nn.Module):
         self.safety_threshold = safety_threshold
         self.dist_type = dist_type
         self.t_df = t_df
+        self.kde_bandwidth = float(kde_bandwidth)
+        self.kde_kernel = str(kde_kernel)
+        self.kde_seed = int(kde_seed)
         self._fallback_count = 0
+        self.kde_generator = None
+        self.group_matrix, self.group_lower, self.group_upper = normalize_group_constraints(
+            num_assets=num_assets,
+            group_matrix=group_matrix,
+            group_lower=group_lower,
+            group_upper=group_upper,
+        )
+
+        if self.dist_type == 'kde' and KDE_AVAILABLE:
+            self.kde_generator = KDENoiseGenerator(
+                bandwidth=self.kde_bandwidth,
+                kernel=self.kde_kernel,
+                seed=self.kde_seed,
+            )
         
         self.cvxpy_layer = None
         
         if CVXPY_AVAILABLE:
             self._build_mean_cvar_layer()
-    
+
+    def fit_kde(self, historical_returns: np.ndarray) -> bool:
+        if self.dist_type != 'kde' or self.kde_generator is None:
+            return False
+        fitted = self.kde_generator.fit(historical_returns)
+        if fitted:
+            print(
+                f"[INFO] Mean-CVaR KDE fitted on {self.kde_generator._n_samples_fit} samples "
+                f"for {self.kde_generator._num_assets} assets"
+            )
+        else:
+            print("[WARNING] Mean-CVaR KDE fit failed or insufficient data. Falling back to Student-t noise.")
+        return fitted
+
     def _sample_noise(self, shape, device):
         """시나리오 노이즈 샘플링: Normal 또는 Student-T."""
         if self.dist_type == 't':
@@ -307,6 +580,19 @@ class MeanCVaROptimizationLayer(nn.Module):
             else: # For df <= 2, variance is undefined or infinite. Use as is or handle differently.
                 pass
         else: # Default to normal distribution
+            eps = torch.randn(*shape, device=device)
+        return eps
+
+    def _sample_noise(self, shape, device):
+        """Sample scenario noise from KDE, Student-t, or Normal."""
+        if self.dist_type == 'kde' and self.kde_generator is not None and self.kde_generator.fitted:
+            return self.kde_generator.sample(shape, device)
+        if self.dist_type == 't':
+            t_dist = StudentT(df=self.t_df)
+            eps = t_dist.sample(shape).to(device)
+            if self.t_df > 2:
+                eps = eps / (self.t_df / (self.t_df - 2)) ** 0.5
+        else:
             eps = torch.randn(*shape, device=device)
         return eps
 
@@ -328,6 +614,8 @@ class MeanCVaROptimizationLayer(nn.Module):
         # 파라미터: 조정된 시나리오 + 안전망
         R_scenarios = cp.Parameter((s, n))
         is_crisis = cp.Parameter()
+        prev_w = cp.Parameter(n)
+        max_l1_turnover = cp.Parameter(nonneg=True)
         
         # 목적함수: 순수 CVaR 최소화 (Phase 1과 동일)
         cvar_term = alpha + (1.0 / (s * (1.0 - self.beta))) * cp.sum(u)
@@ -341,14 +629,21 @@ class MeanCVaROptimizationLayer(nn.Module):
             u >= loss - alpha,
             u >= 0.0,
             w[self.bil_index] >= self.safety_threshold * is_crisis,
+            cp.norm1(w - prev_w) <= max_l1_turnover,
         ]
-        
+        if self.group_matrix is not None:
+            group_expr = cp.Constant(self.group_matrix) @ w
+            if self.group_lower is not None:
+                constraints.append(group_expr >= cp.Constant(self.group_lower))
+            if self.group_upper is not None:
+                constraints.append(group_expr <= cp.Constant(self.group_upper))
+
         problem = cp.Problem(objective, constraints)
         assert problem.is_dpp(), "Problem is not DPP-compliant!"
         
         self.cvxpy_layer = CvxpyLayer(
             problem,
-            parameters=[R_scenarios, is_crisis],
+            parameters=[R_scenarios, is_crisis, prev_w, max_l1_turnover],
             variables=[w],
         )
         print("[INFO] Mean-CVaR 레이어 구축 완료 (시나리오 사전조정 방식)")
@@ -359,6 +654,8 @@ class MeanCVaROptimizationLayer(nn.Module):
         sigma: torch.Tensor,
         lambda_risk: torch.Tensor = None,
         is_crisis: torch.Tensor = None,
+        prev_weights: torch.Tensor = None,
+        max_turnover: torch.Tensor = None,
     ) -> torch.Tensor:
         """
         Forward Pass:
@@ -410,14 +707,31 @@ class MeanCVaROptimizationLayer(nn.Module):
             crisis_param = torch.full((batch_size,), float(is_crisis), device=device)
         else:
             crisis_param = is_crisis
+        prev_weights_param, turnover_cap_param = prepare_turnover_inputs(
+            prev_weights=prev_weights,
+            max_turnover=max_turnover,
+            batch_size=batch_size,
+            num_assets=self.num_assets,
+            device=device,
+            dtype=mu.dtype,
+        )
         
         try:
             if adjusted_scenarios.is_cuda:
                 weights_cpu, = self.cvxpy_layer(
-                    adjusted_scenarios.cpu(), crisis_param.cpu())
+                    adjusted_scenarios.cpu(),
+                    crisis_param.cpu(),
+                    prev_weights_param.cpu(),
+                    turnover_cap_param.cpu(),
+                )
                 weights = weights_cpu.to(device)
             else:
-                weights, = self.cvxpy_layer(adjusted_scenarios, crisis_param)
+                weights, = self.cvxpy_layer(
+                    adjusted_scenarios,
+                    crisis_param,
+                    prev_weights_param,
+                    turnover_cap_param,
+                )
         except Exception as e:
             # 안전한 폴백: tempered softmax + equal-weight 블렌드
             self._fallback_count += 1
